@@ -1,0 +1,400 @@
+import "dotenv/config";
+import { appendFileSync, existsSync } from "node:fs";
+import {
+  Address,
+  Asset,
+  BASE_FEE,
+  Horizon,
+  Keypair,
+  nativeToScVal,
+  Operation,
+  rpc,
+  scValToNative,
+  Transaction,
+  TransactionBuilder,
+  xdr,
+} from "@stellar/stellar-sdk";
+import {
+  FRIENDBOT_URL,
+  buildInvoke,
+  cancelOrder,
+  createDca,
+  createTrigger,
+  createVault,
+  deposit,
+  getAquariusQuote,
+  getConfig,
+  getOrder,
+  listOrders,
+  loadDeployment,
+  readOraclePrice,
+  repoPath,
+  submitSigned,
+  TESTNET_PASSPHRASE,
+  tokenBalance,
+  withdraw,
+  type Deployment,
+  type Order,
+} from "@autopilot/sdk";
+import { getActiveOrders, getLastAttempt, openDb, upsertVault } from "../apps/keeper/src/db.js";
+import { createChainCtx, readVaultSnapshot } from "../apps/keeper/src/chain.js";
+import { tick } from "../apps/keeper/src/loop.js";
+
+const DATA_DIR = process.env.DATA_DIR ?? "./data";
+const EVIDENCE_PATH = repoPath("docs/evidence.md");
+const NETWORK_PASSPHRASE = TESTNET_PASSPHRASE;
+const XLM = 10_000_000n;
+const TUSDC = 10_000_000n;
+
+function log(line: string): void {
+  console.log(`[e2e] ${line}`);
+}
+
+function requireSecret(name: string): Keypair {
+  const value = process.env[name];
+  if (!value || !/^S[A-Z2-7]{55}$/.test(value)) {
+    throw new Error(`${name} is required`);
+  }
+  return Keypair.fromSecret(value);
+}
+
+async function ensureFunded(server: rpc.Server, kp: Keypair): Promise<void> {
+  try {
+    await server.getAccount(kp.publicKey());
+    return;
+  } catch {
+    // fund below
+  }
+  log(`funding ${kp.publicKey()} with Friendbot (testnet only)`);
+  const res = await fetch(`${FRIENDBOT_URL}/?addr=${encodeURIComponent(kp.publicKey())}`);
+  if (!res.ok) throw new Error(`Friendbot failed with HTTP ${res.status}`);
+  for (let i = 0; i < 20; i += 1) {
+    try {
+      await server.getAccount(kp.publicKey());
+      return;
+    } catch {
+      await new Promise((r) => setTimeout(r, 1000));
+    }
+  }
+  throw new Error("account not visible after Friendbot funding");
+}
+
+interface SentTx {
+  hash: string;
+  returnValue: unknown;
+  ledger: number;
+}
+
+async function send(server: rpc.Server, tx: Transaction, signer: Keypair): Promise<SentTx> {
+  tx.sign(signer);
+  const res = await submitSigned(server, tx);
+  if (res.status !== "SUCCESS") {
+    throw new Error(`tx failed: ${res.hash} ${res.error ?? res.status}`);
+  }
+  const full = await server.getTransaction(res.hash);
+  if (full.status !== "SUCCESS") throw new Error(`tx ${res.hash} not successful`);
+  return {
+    hash: res.hash,
+    returnValue: full.returnValue ? scValToNative(full.returnValue) : undefined,
+    ledger: Number(full.ledger ?? 0),
+  };
+}
+
+async function evidence(when: string, ledger: number, hash: string, proves: string): Promise<void> {
+  if (!existsSync(EVIDENCE_PATH)) {
+    appendFileSync(
+      EVIDENCE_PATH,
+      "# Testnet evidence\n\n| Date (UTC) | Ledger | Tx | What it proves |\n|---|---|---|---|\n",
+    );
+  }
+  appendFileSync(
+    EVIDENCE_PATH,
+    `| ${when} | ${ledger} | \`${hash}\` | ${proves} |\n`,
+  );
+  log(`evidence: ${proves} (${hash})`);
+}
+
+function amountArg(value: bigint): xdr.ScVal {
+  return nativeToScVal(value, { type: "i128" });
+}
+function addressArg(value: string): xdr.ScVal {
+  return Address.fromString(value).toScVal();
+}
+
+async function waitFor<T>(
+  label: string,
+  timeoutMs: number,
+  stepMs: number,
+  fn: () => Promise<T | null>,
+): Promise<T> {
+  const start = Date.now();
+  while (Date.now() - start < timeoutMs) {
+    const result = await fn();
+    if (result !== null) return result;
+    await new Promise((r) => setTimeout(r, stepMs));
+  }
+  throw new Error(`timeout waiting for ${label}`);
+}
+
+async function main(): Promise<void> {
+  const deployment: Deployment = loadDeployment();
+  if (!deployment.factory) throw new Error("deployment.factory is empty. Run `npm run deploy` first.");
+  const server = new rpc.Server(deployment.rpcUrl);
+  const keeper = requireSecret("KEEPER_SECRET");
+  const admin = requireSecret("ADMIN_SECRET");
+  await ensureFunded(server, keeper);
+
+  const owner = Keypair.random();
+  await ensureFunded(server, owner);
+  log(`owner: ${owner.publicKey()}`);
+
+  // 0. A classic G account needs a TUSDC trustline before it can hold TUSDC.
+  {
+    const horizon = new Horizon.Server(deployment.horizonUrl);
+    const asset = new Asset(deployment.quoteAsset.code, deployment.quoteAsset.issuer);
+    const account = await horizon.loadAccount(owner.publicKey());
+    const tx = new TransactionBuilder(account, { fee: BASE_FEE, networkPassphrase: NETWORK_PASSPHRASE })
+      .addOperation(Operation.changeTrust({ asset }))
+      .setTimeout(60)
+      .build();
+    tx.sign(owner);
+    await horizon.submitTransaction(tx);
+    log("owner TUSDC trustline created");
+  }
+
+  // 1. Mint TUSDC (test token) to the owner.
+  {
+    const tx = await buildInvoke(
+      server,
+      NETWORK_PASSPHRASE,
+      admin.publicKey(),
+      deployment.quoteAsset.sac,
+      "mint",
+      [addressArg(owner.publicKey()), amountArg(50n * TUSDC)],
+    );
+    const res = await send(server, tx, admin);
+    await evidence(
+      new Date().toISOString().slice(0, 10),
+      res.ledger,
+      res.hash,
+      "TUSDC test token minted to demo owner (test token, no value)",
+    );
+  }
+
+  // 2. Create a vault from the factory.
+  const vaultRes = await (async () => {
+    const tx = await createVault(server, NETWORK_PASSPHRASE, owner.publicKey(), deployment.factory, owner.publicKey(), {
+      quoteAsset: deployment.quoteAsset.sac,
+      router: deployment.router,
+      oracle: deployment.oracle,
+      maxSlippageBps: 200,
+      maxOracleAgeSecs: 300,
+    });
+    return send(server, tx, owner);
+  })();
+  const vault = String(vaultRes.returnValue ?? "");
+  if (!vault.startsWith("C")) throw new Error("create_vault did not return a contract id");
+  await evidence(new Date().toISOString().slice(0, 10), vaultRes.ledger, vaultRes.hash, `factory created vault ${vault}`);
+  log(`vault: ${vault}`);
+
+  const db = openDb(DATA_DIR);
+  const vaultRow = upsertVault(db, {
+    contractId: vault,
+    owner: owner.publicKey(),
+    now: Math.floor(Date.now() / 1000),
+  });
+
+  const config = await getConfig(server, NETWORK_PASSPHRASE, owner.publicKey(), vault);
+  if (config.owner !== owner.publicKey()) throw new Error("vault owner mismatch");
+  if (config.paused) throw new Error("new vault is paused");
+
+  // 3. Deposit XLM and TUSDC.
+  {
+    const tx = await deposit(server, NETWORK_PASSPHRASE, owner.publicKey(), vault, deployment.xlm, 100n * XLM);
+    const res = await send(server, tx, owner);
+    await evidence(new Date().toISOString().slice(0, 10), res.ledger, res.hash, "owner deposited 100 XLM into the vault");
+  }
+  {
+    const tx = await deposit(server, NETWORK_PASSPHRASE, owner.publicKey(), vault, deployment.quoteAsset.sac, 40n * TUSDC);
+    const res = await send(server, tx, owner);
+    await evidence(
+      new Date().toISOString().slice(0, 10),
+      res.ledger,
+      res.hash,
+      "owner deposited 40 TUSDC (test token) into the vault",
+    );
+  }
+
+  const chain = createChainCtx({
+    rpcUrl: deployment.rpcUrl,
+    aquariusUrl: process.env.AQUARIUS_API_URL ?? "https://amm-api-testnet.aqua.network/api/external/v2",
+    networkPassphrase: NETWORK_PASSPHRASE,
+    keeperSecret: keeper.secret(),
+  });
+
+  // 4. DCA buy: 10 TUSDC -> XLM, budget 20 TUSDC, every 60 s.
+  const dcaRes = await (async () => {
+    const tx = await createDca(server, NETWORK_PASSPHRASE, owner.publicKey(), vault, {
+      tokenIn: deployment.quoteAsset.sac,
+      tokenOut: deployment.xlm,
+      amountPerRun: 10n * TUSDC,
+      totalBudget: 20n * TUSDC,
+      intervalSecs: 60,
+      maxSlippageBps: 100,
+    });
+    return send(server, tx, owner);
+  })();
+  const dcaId = BigInt(dcaRes.returnValue as bigint);
+  await evidence(
+    new Date().toISOString().slice(0, 10),
+    dcaRes.ledger,
+    dcaRes.hash,
+    `created DCA order #${dcaId}: 10 TUSDC -> XLM every 60 s, budget 20 TUSDC`,
+  );
+  log(`dca order id: ${dcaId}`);
+
+  const before = await getOrder(server, NETWORK_PASSPHRASE, keeper.publicKey(), vault, dcaId);
+  log(`dca next_run_at ${before.nextRunAt} (${new Date(before.nextRunAt * 1000).toISOString()})`);
+
+  // 5. Wait until due and let the keeper tick execute it (no manual execute call).
+  await waitFor(
+    "dca next_run_at",
+    90_000,
+    5000,
+    async () => {
+      const order = await getOrder(server, NETWORK_PASSPHRASE, keeper.publicKey(), vault, dcaId);
+      const now = Math.floor(Date.now() / 1000);
+      return now >= order.nextRunAt + 2 ? true : null;
+    },
+  );
+
+  const dcaAttempt = await waitFor(
+    "keeper to fill DCA",
+    240_000,
+    10_000,
+    async () => {
+      await tick(db, chain, {
+        maxOrderXlm: 20,
+        log: (line) => log(`keeper: ${line}`),
+      });
+      const last = getLastAttempt(db, vaultRow.id, dcaId);
+      if (!last) return null;
+      if (last.result === "ok" && last.tx_hash) return last;
+      if (last.result === "failed") throw new Error(`keeper attempt failed: ${last.reason ?? "unknown"}`);
+      return null;
+    },
+  );
+  const dcaFull = await server.getTransaction(dcaAttempt.tx_hash ?? "");
+  await evidence(
+    new Date().toISOString().slice(0, 10),
+    "ledger" in dcaFull ? Number(dcaFull.ledger) : 0,
+    dcaAttempt.tx_hash ?? "",
+    `keeper filled DCA order #${dcaId} (10 TUSDC -> XLM) with no manual execute call`,
+  );
+
+  const afterDca = await getOrder(server, NETWORK_PASSPHRASE, keeper.publicKey(), vault, dcaId);
+  if (afterDca.remainingIn !== 10n * TUSDC) throw new Error(`unexpected remaining_in ${afterDca.remainingIn}`);
+  if (afterDca.nextRunAt <= before.nextRunAt) throw new Error("next_run_at did not advance");
+  const snapAfterDca = await readVaultSnapshot(chain, vault);
+  log(
+    `after DCA: remaining ${afterDca.remainingIn}, next_run_at ${afterDca.nextRunAt}, balances XLM ${snapAfterDca.balances.xlm} TUSDC ${snapAfterDca.balances.quote}`,
+  );
+
+  // 6. Cancel the DCA order.
+  {
+    const tx = await cancelOrder(server, NETWORK_PASSPHRASE, owner.publicKey(), vault, dcaId);
+    const res = await send(server, tx, owner);
+    await evidence(new Date().toISOString().slice(0, 10), res.ledger, res.hash, `owner cancelled DCA order #${dcaId}`);
+  }
+  const cancelled = await getOrder(server, NETWORK_PASSPHRASE, keeper.publicKey(), vault, dcaId);
+  if (cancelled.status !== "cancelled") throw new Error(`cancel did not work: ${cancelled.status}`);
+
+  // 7. Buy-the-dip trigger: 10 TUSDC -> XLM when price <= target (target set 5% above the fresh oracle price).
+  const oraclePrice = await readOraclePrice(server, deployment.oracle, keeper.publicKey(), {
+    networkPassphrase: NETWORK_PASSPHRASE,
+  });
+  log(`oracle price7: ${oraclePrice.price7} (raw ${oraclePrice.rawPrice}, updatedAt ${oraclePrice.updatedAt})`);
+  const target = (oraclePrice.price7 * 105n) / 100n;
+  const triggerRes = await (async () => {
+    const tx = await createTrigger(server, NETWORK_PASSPHRASE, owner.publicKey(), vault, {
+      tokenIn: deployment.quoteAsset.sac,
+      tokenOut: deployment.xlm,
+      amountIn: 10n * TUSDC,
+      triggerPrice: target,
+      direction: "below",
+      expiresAt: Math.floor(Date.now() / 1000) + 3600,
+      maxSlippageBps: 100,
+    });
+    return send(server, tx, owner);
+  })();
+  const triggerId = BigInt(triggerRes.returnValue as bigint);
+  await evidence(
+    new Date().toISOString().slice(0, 10),
+    triggerRes.ledger,
+    triggerRes.hash,
+    `created buy-the-dip trigger #${triggerId}: buy XLM with 10 TUSDC when price7 <= ${target}`,
+  );
+
+  const triggerAttempt = await waitFor(
+    "keeper to fill trigger",
+    240_000,
+    10_000,
+    async () => {
+      await tick(db, chain, {
+        maxOrderXlm: 20,
+        log: (line) => log(`keeper: ${line}`),
+      });
+      const last = getLastAttempt(db, vaultRow.id, triggerId);
+      if (!last) return null;
+      if (last.result === "ok" && last.tx_hash) return last;
+      if (last.result === "failed") throw new Error(`keeper trigger failed: ${last.reason ?? "unknown"}`);
+      return null;
+    },
+  );
+  const triggerFull = await server.getTransaction(triggerAttempt.tx_hash ?? "");
+  await evidence(
+    new Date().toISOString().slice(0, 10),
+    "ledger" in triggerFull ? Number(triggerFull.ledger) : 0,
+    triggerAttempt.tx_hash ?? "",
+    `keeper filled buy-the-dip trigger #${triggerId}`,
+  );
+  const triggerAfter = await getOrder(server, NETWORK_PASSPHRASE, keeper.publicKey(), vault, triggerId);
+  if (triggerAfter.status !== "completed") throw new Error(`trigger did not complete: ${triggerAfter.status}`);
+
+  // 8. Withdraw everything back to the owner.
+  const snap = await readVaultSnapshot(chain, vault);
+  for (const [asset, amount, label] of [
+    [deployment.quoteAsset.sac, snap.balances.quote, "TUSDC"],
+    [deployment.xlm, snap.balances.xlm, "XLM"],
+  ] as const) {
+    if (amount <= 0n) continue;
+    const tx = await withdraw(server, NETWORK_PASSPHRASE, owner.publicKey(), vault, asset, amount);
+    const res = await send(server, tx, owner);
+    await evidence(
+      new Date().toISOString().slice(0, 10),
+      res.ledger,
+      res.hash,
+      `owner withdrew ${amount} raw ${label} from the vault`,
+    );
+  }
+  const finalSnapshot = await readVaultSnapshot(chain, vault);
+  if (finalSnapshot.balances.xlm !== 0n || finalSnapshot.balances.quote !== 0n) {
+    throw new Error("vault still holds tokens after full withdraw");
+  }
+
+  // Sanity: list_orders includes all three orders; active candidates are now empty.
+  const orders: Order[] = await listOrders(server, NETWORK_PASSPHRASE, keeper.publicKey(), vault);
+  log(`orders on chain: ${orders.map((o) => `#${o.id}:${o.kind}:${o.status}`).join(", ")}`);
+  log(`active candidates in DB: ${getActiveOrders(db).length}`);
+  db.close();
+
+  // Quote sanity for docs: 10 XLM -> TUSDC on the seeded pool.
+  const q = await getAquariusQuote(deployment.xlm, deployment.quoteAsset.sac, 10n * XLM);
+  log(`sanity quote 10 XLM -> TUSDC: success=${q.success} amount_with_fee=${q.amountWithFee}`);
+  log("E2E PASS");
+}
+
+main().catch((err) => {
+  console.error(`[e2e] FAILED: ${err instanceof Error ? err.message : String(err)}`);
+  process.exit(1);
+});

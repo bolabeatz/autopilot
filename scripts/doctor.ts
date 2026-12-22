@@ -1,0 +1,200 @@
+import "dotenv/config";
+import { Horizon, Keypair, rpc } from "@stellar/stellar-sdk";
+import {
+  DEFAULT_HORIZON_URL,
+  DEFAULT_RPC_URL,
+  getAquariusQuote,
+  isOracleFresh,
+  loadDeployment,
+  readOraclePrice,
+  simulateView,
+  TESTNET_PASSPHRASE,
+  type Deployment,
+} from "@autopilot/sdk";
+import { getKv, openDb, setKv } from "../apps/keeper/src/db.js";
+
+interface Check {
+  name: string;
+  ok: boolean;
+  detail: string;
+}
+
+function log(line: string): void {
+  console.log(line);
+}
+
+async function main(): Promise<void> {
+  const checks: Check[] = [];
+  const add = (name: string, ok: boolean, detail: string) => {
+    checks.push({ name, ok, detail });
+  };
+
+  // 1. Deployment file.
+  let deployment: Deployment | null = null;
+  try {
+    deployment = loadDeployment();
+    const missing = (["factory", "router", "oracle", "xlm"] as const).filter((k) => !deployment![k]);
+    if (!deployment.factory) missing.push("factory");
+    if (!deployment.quoteAsset?.sac) missing.push("quoteAsset.sac");
+    add(
+      "deployment file",
+      missing.length === 0,
+      missing.length === 0 ? "deployments/testnet.json has all addresses" : `missing: ${missing.join(", ")}`,
+    );
+  } catch (err) {
+    add("deployment file", false, err instanceof Error ? err.message : "cannot read deployments/testnet.json");
+  }
+
+  if (!deployment) {
+    printChecks(checks);
+    process.exit(1);
+  }
+
+  const server = new rpc.Server(process.env.RPC_URL ?? deployment.rpcUrl ?? DEFAULT_RPC_URL);
+
+  // 2. RPC reachable and on testnet passphrase.
+  try {
+    const net = await server.getNetwork();
+    const latest = await server.getLatestLedger();
+    add(
+      "RPC reachable",
+      net.passphrase === TESTNET_PASSPHRASE,
+      `ledger ${latest.sequence}, passphrase ${net.passphrase === TESTNET_PASSPHRASE ? "testnet" : "NOT testnet"}`,
+    );
+  } catch (err) {
+    add("RPC reachable", false, err instanceof Error ? err.message : "RPC error");
+  }
+
+  // A funded G-account is needed to simulate read-only calls.
+  const keeperSecret = process.env.KEEPER_SECRET;
+  const keeper = keeperSecret && /^S[A-Z2-7]{55}$/.test(keeperSecret) ? Keypair.fromSecret(keeperSecret) : null;
+  let source: string | null = null;
+  if (keeper) {
+    try {
+      await server.getAccount(keeper.publicKey());
+      source = keeper.publicKey();
+    } catch {
+      // keeper not funded yet; fall back to deployer
+    }
+  }
+  if (!source && process.env.DEPLOY_SECRET && /^S[A-Z2-7]{55}$/.test(process.env.DEPLOY_SECRET)) {
+    try {
+      const deployerKey = Keypair.fromSecret(process.env.DEPLOY_SECRET).publicKey();
+      await server.getAccount(deployerKey);
+      source = deployerKey;
+    } catch {
+      // no funded account
+    }
+  }
+
+  // 3. Factory exists and returns its vault wasm hash.
+  try {
+    if (!source) throw new Error("no funded account to simulate from (set KEEPER_SECRET or DEPLOY_SECRET)");
+    const hash = await simulateView<string | Uint8Array>(
+      server,
+      TESTNET_PASSPHRASE,
+      source,
+      deployment.factory,
+      "vault_wasm_hash",
+    );
+    const ok =
+      typeof hash === "string" ? hash.length > 0 : hash instanceof Uint8Array && hash.length === 32;
+    add("factory deployed", ok, "vault_wasm_hash readable");
+  } catch (err) {
+    add("factory deployed", false, err instanceof Error ? err.message.slice(0, 100) : "factory call failed");
+  }
+
+  // 4. Reflector feed fresh and decimals sane.
+  try {
+    if (!source) throw new Error("no funded account to simulate from");
+    const price = await readOraclePrice(server, deployment.oracle, source, {
+      networkPassphrase: TESTNET_PASSPHRASE,
+    });
+    const now = Math.floor(Date.now() / 1000);
+    const fresh = isOracleFresh(price.updatedAt, now, 300);
+    add(
+      "oracle feed",
+      fresh && price.price7 > 0n,
+      `price7 ${price.price7}, decimals ${price.decimals}, age ${now - price.updatedAt} s`,
+    );
+  } catch (err) {
+    add("oracle feed", false, err instanceof Error ? err.message.slice(0, 100) : "oracle read failed");
+  }
+
+  // 5. Demo pool: quote for 10 XLM succeeds with under 2% price impact.
+  try {
+    const amount = 100_000_000n; // 10 XLM
+    let q10 = await getAquariusQuote(deployment.xlm, deployment.quoteAsset.sac, amount);
+    // The Aquarius API can lag a little after a new pool is created; retry briefly.
+    for (let attempt = 0; !q10.success && attempt < 6; attempt += 1) {
+      await new Promise((r) => setTimeout(r, 5000));
+      q10 = await getAquariusQuote(deployment.xlm, deployment.quoteAsset.sac, amount);
+    }
+    if (!q10.success || !q10.swapChainXdr) {
+      add("demo pool quote", false, "no route for 10 XLM -> TUSDC");
+    } else {
+      const q1 = await getAquariusQuote(deployment.xlm, deployment.quoteAsset.sac, 10_000_000n);
+      let impactBps = 0n;
+      if (q1.success && q1.amountWithFee > 0n) {
+        const unitSmall = q1.amountWithFee; // per 1 XLM
+        const unitBig = q10.amountWithFee / 10n; // per 1 XLM at 10 XLM size
+        const diff = unitSmall > unitBig ? unitSmall - unitBig : unitBig - unitSmall;
+        impactBps = (diff * 10_000n) / unitSmall;
+      }
+      add(
+        "demo pool quote",
+        impactBps < 200n,
+        `10 XLM -> ${q10.amountWithFee} raw TUSDC, price impact ${impactBps} bps`,
+      );
+    }
+  } catch (err) {
+    add("demo pool quote", false, err instanceof Error ? err.message.slice(0, 100) : "quote failed");
+  }
+
+  // 6. Keeper account funded with at least 5 XLM (via Horizon).
+  try {
+    if (!keeperSecret) throw new Error("KEEPER_SECRET not set");
+    if (!keeper) throw new Error("KEEPER_SECRET is not a valid secret key");
+    const horizon = new Horizon.Server(process.env.HORIZON_URL ?? deployment.horizonUrl ?? DEFAULT_HORIZON_URL);
+    const account = await horizon.loadAccount(keeper.publicKey());
+    const native = account.balances.find((b) => b.asset_type === "native");
+    const xlm = native ? Number(native.balance) : 0;
+    add("keeper funded", xlm >= 5, `${keeper.publicKey()} has ${xlm.toFixed(2)} XLM`);
+    if (process.env.DEPLOY_SECRET) {
+      const deployer = Keypair.fromSecret(process.env.DEPLOY_SECRET).publicKey();
+      add("keeper is not deployer", keeper.publicKey() !== deployer, keeper.publicKey() !== deployer ? "different accounts" : "same account");
+    }
+  } catch (err) {
+    add("keeper funded", false, err instanceof Error ? err.message.slice(0, 100) : "Horizon error");
+  }
+
+  // 7. DB writable.
+  try {
+    const db = openDb(process.env.DATA_DIR ?? "./data");
+    setKv(db, "doctor", String(Date.now()));
+    const v = getKv(db, "doctor");
+    db.close();
+    add("db writable", v !== null, "data/autopilot.db is writable");
+  } catch (err) {
+    add("db writable", false, err instanceof Error ? err.message.slice(0, 100) : "DB error");
+  }
+
+  printChecks(checks);
+  const failed = checks.filter((c) => !c.ok);
+  if (failed.length > 0) {
+    log(`\n${failed.length} check(s) failed`);
+    process.exit(1);
+  }
+  log(`\nall ${checks.length} checks passed`);
+}
+
+function printChecks(checks: Check[]): void {
+  for (const c of checks) {
+    log(`${c.ok ? "PASS" : "FAIL"}  ${c.name.padEnd(20)} ${c.detail}`);
+  }
+}
+
+main().catch((err) => {
+  console.error(`[doctor] failed: ${err instanceof Error ? err.message : String(err)}`);
+  process.exit(1);
+});
