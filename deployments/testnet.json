@@ -3,7 +3,7 @@
   "networkPassphrase": "Test SDF Network ; September 2015",
   "rpcUrl": "https://soroban-testnet.stellar.org",
   "horizonUrl": "https://horizon-testnet.stellar.org",
-  "factory": "CA4J2FFNSMN5K4IZ37TWYKKWU2JYDHEGPWGKD5VGTIDZLCW6OY3UH6XO",
+  "factory": "CBGZQSAP5OVSBDLPUOHVD3SDBPXTCDCYMEYNC6YTZI5KHPSXYVR335UQ",
   "router": "CBCFTQSPDBAIZ6R6PJQKSQWKNKWH2QIV3I4J72SHWBIK3ADRRAM5A6GD",
   "oracle": "CCYOZJCOPG34LLQQ7N24YXBM7LL62R7ONMZ3G6WZAAYPB5OYKOMJRN63",
   "xlm": "CDLZFC3SYJYDZT7K67VZ75HPJVIEUVNIXF47ZG2FB2RMQQVU2HHGCYSC",
@@ -18,6 +18,6 @@
     "quote": "5000",
     "price": "0.10"
   },
-  "deployedAtLedger": 6368303,
+  "deployedAtLedger": 6383506,
   "notes": "TUSDC is a test token with no value. Testnet only."
 }
