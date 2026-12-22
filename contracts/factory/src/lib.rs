@@ -9,6 +9,7 @@ use soroban_sdk::{
 };
 
 const MAX_SLIPPAGE_BPS: u32 = 200;
+const MAX_ORACLE_AGE_SECS: u64 = 300;
 const TTL_EXTEND_TO_LEDGERS: u32 = 518_400;
 const TTL_THRESHOLD_LEDGERS: u32 = 120_960;
 
@@ -17,6 +18,7 @@ const TTL_THRESHOLD_LEDGERS: u32 = 120_960;
 #[repr(u32)]
 pub enum Error {
     InvalidSlippage = 1,
+    InvalidOracleAge = 2,
 }
 
 #[contracttype]
@@ -24,6 +26,9 @@ pub enum Error {
 pub enum DataKey {
     VaultWasmHash,
     NextSalt,
+    QuoteAsset,
+    Router,
+    Oracle,
 }
 
 #[contractevent]
@@ -39,23 +44,32 @@ pub struct Factory;
 
 #[contractimpl]
 impl Factory {
-    pub fn __constructor(env: Env, vault_wasm_hash: BytesN<32>) {
+    /// Pin the vault wasm hash and the one quote asset, router and oracle that
+    /// every vault from this factory must use. A vault created here cannot pick
+    /// its own venue or price feed.
+    pub fn __constructor(
+        env: Env,
+        vault_wasm_hash: BytesN<32>,
+        quote_asset: Address,
+        router: Address,
+        oracle: Address,
+    ) {
         env.storage()
             .instance()
             .set(&DataKey::VaultWasmHash, &vault_wasm_hash);
+        env.storage().instance().set(&DataKey::QuoteAsset, &quote_asset);
+        env.storage().instance().set(&DataKey::Router, &router);
+        env.storage().instance().set(&DataKey::Oracle, &oracle);
         env.storage().instance().set(&DataKey::NextSalt, &0u64);
         env.storage()
             .instance()
             .extend_ttl(TTL_THRESHOLD_LEDGERS, TTL_EXTEND_TO_LEDGERS);
     }
 
-    /// Deploy one Vault for `owner` and emit `vault_created`.
+    /// Deploy one Vault for `owner` with the pinned venue config and emit `vault_created`.
     pub fn create_vault(
         env: Env,
         owner: Address,
-        quote_asset: Address,
-        router: Address,
-        oracle: Address,
         max_slippage_bps: u32,
         max_oracle_age_secs: u64,
     ) -> Result<Address, Error> {
@@ -63,11 +77,29 @@ impl Factory {
         if max_slippage_bps > MAX_SLIPPAGE_BPS {
             return Err(Error::InvalidSlippage);
         }
+        if max_oracle_age_secs == 0 || max_oracle_age_secs > MAX_ORACLE_AGE_SECS {
+            return Err(Error::InvalidOracleAge);
+        }
         let wasm_hash: BytesN<32> = env
             .storage()
             .instance()
             .get(&DataKey::VaultWasmHash)
             .expect("wasm hash not set");
+        let quote_asset: Address = env
+            .storage()
+            .instance()
+            .get(&DataKey::QuoteAsset)
+            .expect("quote asset not set");
+        let router: Address = env
+            .storage()
+            .instance()
+            .get(&DataKey::Router)
+            .expect("router not set");
+        let oracle: Address = env
+            .storage()
+            .instance()
+            .get(&DataKey::Oracle)
+            .expect("oracle not set");
         let salt_id: u64 = env
             .storage()
             .instance()
@@ -110,6 +142,27 @@ impl Factory {
             .instance()
             .get(&DataKey::VaultWasmHash)
             .expect("wasm hash not set")
+    }
+
+    pub fn quote_asset(env: Env) -> Address {
+        env.storage()
+            .instance()
+            .get(&DataKey::QuoteAsset)
+            .expect("quote asset not set")
+    }
+
+    pub fn router(env: Env) -> Address {
+        env.storage()
+            .instance()
+            .get(&DataKey::Router)
+            .expect("router not set")
+    }
+
+    pub fn oracle(env: Env) -> Address {
+        env.storage()
+            .instance()
+            .get(&DataKey::Oracle)
+            .expect("oracle not set")
     }
 
     pub fn next_salt(env: Env) -> u64 {
