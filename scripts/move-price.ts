@@ -30,8 +30,10 @@ const FEE = 0.003; // demo pool fee fraction 30 = 0.30%
 const DEFAULT_TOLERANCE_BPS = 50;
 const KEEP_XLM = 10_000_000n; // keep 1 XLM for fees
 
+let logSink: (line: string) => void = (line) => console.log(`[move-price] ${line}`);
+
 function log(line: string): void {
-  console.log(`[move-price] ${line}`);
+  logSink(line);
 }
 
 const addr = (value: string): xdr.ScVal => Address.fromString(value).toScVal();
@@ -226,8 +228,23 @@ function parseArgs(argv: string[]): { to: string; toleranceBps: number } {
   return { to, toleranceBps };
 }
 
-async function main(): Promise<void> {
-  const { to, toleranceBps } = parseArgs(process.argv.slice(2));
+export interface MovePoolPriceOptions {
+  /** Target pool price in TUSDC per XLM, as a decimal string (max 7 decimals). */
+  to: string;
+  /** Accept the pool if it is within this many bps of the target. Default 50. */
+  toleranceBps?: number;
+  /** Log sink. Default: lines prefixed with [move-price]. */
+  log?: (line: string) => void;
+}
+
+/** Move the demo pool price to `to` TUSDC per XLM (down = sell XLM, up = buy XLM with TUSDC). */
+export async function movePoolPrice(opts: MovePoolPriceOptions): Promise<void> {
+  const { to } = opts;
+  const toleranceBps = opts.toleranceBps ?? DEFAULT_TOLERANCE_BPS;
+  if (!Number.isInteger(toleranceBps) || toleranceBps < 0 || toleranceBps > 2000) {
+    throw new Error("toleranceBps must be an integer from 0 to 2000");
+  }
+  logSink = opts.log ?? ((line) => console.log(`[move-price] ${line}`));
   const target7 = parseUnits(to);
   if (target7 <= 0n) throw new Error("--to must be positive");
 
@@ -365,7 +382,15 @@ async function printOracle(server: rpc.Server, deployment: Deployment, actor: Ke
   }
 }
 
-main().catch((err) => {
-  console.error(`[move-price] failed: ${err instanceof Error ? err.message : String(err)}`);
-  process.exit(1);
-});
+async function main(): Promise<void> {
+  const { to, toleranceBps } = parseArgs(process.argv.slice(2));
+  await movePoolPrice({ to, toleranceBps });
+}
+
+const invokedAsScript = (process.argv[1] ?? "").replace(/\\/g, "/").endsWith("/scripts/move-price.ts");
+if (invokedAsScript) {
+  main().catch((err) => {
+    console.error(`[move-price] failed: ${err instanceof Error ? err.message : String(err)}`);
+    process.exit(1);
+  });
+}
