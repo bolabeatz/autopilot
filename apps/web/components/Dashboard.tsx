@@ -185,6 +185,42 @@ export default function Dashboard({ vaultParam }: { vaultParam: string | null })
   const quoteCode = prices?.quoteCode ?? "TUSDC";
   const walletVault = isOwner ? state?.vault : null;
 
+  const testFundsPanel = (
+    <div className="nb-inset p-4">
+      <p className="nb-label text-muted">Test funds · testnet only</p>
+      <p className="mt-1 text-xs leading-relaxed text-muted">
+        Get test XLM first to create a vault. TUSDC is a test token with no value. A wallet needs the TUSDC
+        trustline before it can hold TUSDC. The demo faucet needs the demo token that `npm run demo` creates.
+      </p>
+      <div className="mt-3 flex flex-wrap gap-2">
+        <button
+          type="button"
+          className={BTN_GHOST_SM}
+          disabled={busy !== null}
+          onClick={() => void faucet("xlm")}
+        >
+          Get test XLM (Friendbot)
+        </button>
+        <button
+          type="button"
+          className={BTN_GHOST_SM}
+          disabled={busy !== null}
+          onClick={() => void action({ action: "trust_tusdc" }, `Add ${quoteCode} trustline`)}
+        >
+          Add {quoteCode} trustline
+        </button>
+        <button
+          type="button"
+          className={BTN_GHOST_SM}
+          disabled={busy !== null}
+          onClick={() => void faucet("tusdc")}
+        >
+          Get 500 test {quoteCode}
+        </button>
+      </div>
+    </div>
+  );
+
   return (
     <div className="min-h-screen">
       <NetworkBadge />
@@ -311,6 +347,7 @@ export default function Dashboard({ vaultParam }: { vaultParam: string | null })
             >
               {busy === "Create vault" ? "Waiting for wallet…" : "Create vault"}
             </button>
+            <div className="mt-4">{testFundsPanel}</div>
           </section>
         ) : null}
 
@@ -482,41 +519,7 @@ export default function Dashboard({ vaultParam }: { vaultParam: string | null })
                     </button>
                   </form>
 
-                  <div className="nb-inset p-4">
-                    <p className="nb-label text-muted">Test funds · testnet only</p>
-                    <p className="mt-1 text-xs leading-relaxed text-muted">
-                      TUSDC is a test token with no value. A wallet needs the TUSDC trustline before it can hold
-                      TUSDC. The demo faucet needs the demo token that `npm run demo` creates.
-                    </p>
-                    <div className="mt-3 flex flex-wrap gap-2">
-                      <button
-                        type="button"
-                        className={BTN_GHOST_SM}
-                        disabled={busy !== null}
-                        onClick={() => void faucet("xlm")}
-                      >
-                        Get test XLM (Friendbot)
-                      </button>
-                      <button
-                        type="button"
-                        className={BTN_GHOST_SM}
-                        disabled={busy !== null}
-                        onClick={() =>
-                          void action({ action: "trust_tusdc", vault: state.vault }, `Add ${quoteCode} trustline`)
-                        }
-                      >
-                        Add {quoteCode} trustline
-                      </button>
-                      <button
-                        type="button"
-                        className={BTN_GHOST_SM}
-                        disabled={busy !== null}
-                        onClick={() => void faucet("tusdc")}
-                      >
-                        Get 500 test {quoteCode}
-                      </button>
-                    </div>
-                  </div>
+                  {testFundsPanel}
                 </div>
               ) : (
                 <p className="mt-4 text-sm text-ink/80">
