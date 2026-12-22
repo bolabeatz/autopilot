@@ -39,12 +39,18 @@ import {
 import { getActiveOrders, getLastAttempt, openDb, upsertVault } from "../apps/keeper/src/db.js";
 import { createChainCtx, readVaultSnapshot } from "../apps/keeper/src/chain.js";
 import { tick } from "../apps/keeper/src/loop.js";
+import { movePoolPrice } from "./move-price.js";
 
 const DATA_DIR = process.env.DATA_DIR ?? "./data";
 const EVIDENCE_PATH = repoPath("docs/evidence.md");
 const NETWORK_PASSPHRASE = TESTNET_PASSPHRASE;
 const XLM = 10_000_000n;
 const TUSDC = 10_000_000n;
+/** XLM sold per trigger order in the e2e run (below the keeper soft cap of 20 XLM). */
+const SELL_XLM_AMOUNT = 5n * XLM;
+/** Pool price offset from the oracle: below for XLM buys, above for XLM sells. */
+const POOL_OFFSET_BPS = 150n;
+const MAX_SELL_SLIPPAGE_BPS = 200;
 
 function log(line: string): void {
   console.log(`[e2e] ${line}`);
@@ -119,6 +125,12 @@ function amountArg(value: bigint): xdr.ScVal {
 }
 function addressArg(value: string): xdr.ScVal {
   return Address.fromString(value).toScVal();
+}
+
+/** Format a 7-decimal price as a decimal string for move-price (e.g. 1109644 -> "0.1109644"). */
+function formatPrice7(value: bigint): string {
+  const s = value.toString().padStart(8, "0");
+  return `${s.slice(0, -7)}.${s.slice(-7)}`;
 }
 
 async function waitFor<T>(
@@ -232,6 +244,22 @@ async function main(): Promise<void> {
     keeperSecret: keeper.secret(),
   });
 
+  // Move the demo pool 150 bps below (for XLM buys) or above (for XLM sells) the Reflector oracle.
+  // Same logic as `npm run move-price`; it needs DEPLOY_SECRET and ADMIN_SECRET in the env.
+  const alignPool = async (side: "below" | "above", why: string): Promise<void> => {
+    const oracle = await readOraclePrice(server, deployment.oracle, keeper.publicKey(), {
+      networkPassphrase: NETWORK_PASSPHRASE,
+    });
+    const offset = side === "below" ? -POOL_OFFSET_BPS : POOL_OFFSET_BPS;
+    const target = (oracle.price7 * (10_000n + offset)) / 10_000n;
+    log(`align pool ${side} oracle for ${why}: oracle ${oracle.price7}, target ${target}`);
+    await movePoolPrice({
+      to: formatPrice7(target),
+      toleranceBps: 25,
+      log: (line) => log(`move-price: ${line}`),
+    });
+  };
+
   // 4. DCA buy: 10 TUSDC -> XLM, budget 20 TUSDC, every 60 s.
   const dcaRes = await (async () => {
     const tx = await createDca(server, NETWORK_PASSPHRASE, owner.publicKey(), vault, {
@@ -255,6 +283,9 @@ async function main(): Promise<void> {
 
   const before = await getOrder(server, NETWORK_PASSPHRASE, keeper.publicKey(), vault, dcaId);
   log(`dca next_run_at ${before.nextRunAt} (${new Date(before.nextRunAt * 1000).toISOString()})`);
+
+  // XLM buys pass the oracle floor only when the pool is at or below the oracle.
+  await alignPool("below", "DCA buy");
 
   // 5. Wait until due and let the keeper tick execute it (no manual execute call).
   await waitFor(
@@ -361,7 +392,71 @@ async function main(): Promise<void> {
   const triggerAfter = await getOrder(server, NETWORK_PASSPHRASE, keeper.publicKey(), vault, triggerId);
   if (triggerAfter.status !== "completed") throw new Error(`trigger did not complete: ${triggerAfter.status}`);
 
-  // 8. Withdraw everything back to the owner.
+  // 8 and 9. Sell-XLM triggers: limit sell (above target) and stop-loss (below target).
+  // Both targets sit on the firing side of the fresh oracle price, and the pool is moved
+  // 150 bps above the oracle so the XLM sell quote passes the oracle floor.
+  const runSellTrigger = async (kind: string, direction: "above" | "below", targetBpsOfOracle: bigint) => {
+    await alignPool("above", kind);
+    const oracle = await readOraclePrice(server, deployment.oracle, keeper.publicKey(), {
+      networkPassphrase: NETWORK_PASSPHRASE,
+    });
+    log(`${kind}: oracle price7 ${oracle.price7} (updatedAt ${oracle.updatedAt})`);
+    const target = (oracle.price7 * targetBpsOfOracle) / 100n;
+    const condition = direction === "above" ? ">=" : "<=";
+    const res = await (async () => {
+      const tx = await createTrigger(server, NETWORK_PASSPHRASE, owner.publicKey(), vault, {
+        tokenIn: deployment.xlm,
+        tokenOut: deployment.quoteAsset.sac,
+        amountIn: SELL_XLM_AMOUNT,
+        triggerPrice: target,
+        direction,
+        expiresAt: Math.floor(Date.now() / 1000) + 3600,
+        maxSlippageBps: MAX_SELL_SLIPPAGE_BPS,
+      });
+      return send(server, tx, owner);
+    })();
+    const id = BigInt(res.returnValue as bigint);
+    await evidence(
+      new Date().toISOString().slice(0, 10),
+      res.ledger,
+      res.hash,
+      `created ${kind} trigger #${id}: sell 5 XLM for TUSDC when price7 ${condition} ${target}`,
+    );
+
+    const attempt = await waitFor(
+      `keeper to fill ${kind}`,
+      240_000,
+      10_000,
+      async () => {
+        await tick(db, chain, {
+          maxOrderXlm: 20,
+          log: (line) => log(`keeper: ${line}`),
+        });
+        const last = getLastAttempt(db, vaultRow.id, id);
+        if (!last) return null;
+        if (last.result === "ok" && last.tx_hash) return last;
+        if (last.result === "failed") throw new Error(`keeper ${kind} failed: ${last.reason ?? "unknown"}`);
+        return null;
+      },
+    );
+    const full = await server.getTransaction(attempt.tx_hash ?? "");
+    await evidence(
+      new Date().toISOString().slice(0, 10),
+      "ledger" in full ? Number(full.ledger) : 0,
+      attempt.tx_hash ?? "",
+      `keeper filled ${kind} trigger #${id} (5 XLM -> TUSDC, price7 ${condition} ${target})`,
+    );
+    const after = await getOrder(server, NETWORK_PASSPHRASE, keeper.publicKey(), vault, id);
+    if (after.status !== "completed") throw new Error(`${kind} did not complete: ${after.status}`);
+    log(`${kind} trigger #${id}: completed, amount_out ${attempt.amount_out ?? "n/a"}`);
+  };
+
+  // Limit sell: 5% below the oracle price, so the oracle price is at or above the target.
+  await runSellTrigger("limit sell", "above", 95n);
+  // Stop-loss: 5% above the oracle price, so the oracle price is at or below the target.
+  await runSellTrigger("stop-loss", "below", 105n);
+
+  // 10. Withdraw everything back to the owner.
   const snap = await readVaultSnapshot(chain, vault);
   for (const [asset, amount, label] of [
     [deployment.quoteAsset.sac, snap.balances.quote, "TUSDC"],
@@ -382,7 +477,7 @@ async function main(): Promise<void> {
     throw new Error("vault still holds tokens after full withdraw");
   }
 
-  // Sanity: list_orders includes all three orders; active candidates are now empty.
+  // Sanity: list_orders includes all five orders; active candidates are now empty.
   const orders: Order[] = await listOrders(server, NETWORK_PASSPHRASE, keeper.publicKey(), vault);
   log(`orders on chain: ${orders.map((o) => `#${o.id}:${o.kind}:${o.status}`).join(", ")}`);
   log(`active candidates in DB: ${getActiveOrders(db).length}`);

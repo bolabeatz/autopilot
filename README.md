@@ -187,12 +187,13 @@ Our responses (details in [`docs/testnet-liquidity.md`](docs/testnet-liquidity.m
 ```bash
 npm test     # cargo test --workspace (contracts) + vitest (sdk + keeper)
 npm run e2e  # full testnet flow: vault, deposit, DCA fill by keeper, cancel,
-             # buy-the-dip trigger fill, withdraw; appends to docs/evidence.md
+             # buy-the-dip fill, limit sell fill, stop-loss fill, withdraw;
+             # appends to docs/evidence.md
 npm run build
 npm run typecheck
 ```
 
-`scripts/e2e.ts` is the release gate. It creates a fresh testnet owner, mints test TUSDC, creates a vault, deposits, creates a DCA, lets the keeper fill it, cancels, creates a buy-the-dip trigger, lets the keeper fill it, then withdraws everything and asserts zero balances.
+`scripts/e2e.ts` is the release gate. It creates a fresh testnet owner, mints test TUSDC, creates a vault, deposits, creates a DCA, lets the keeper fill it, cancels, creates a buy-the-dip trigger, lets the keeper fill it, creates a limit sell trigger and lets the keeper fill it, creates a stop-loss trigger and lets the keeper fill it, then withdraws everything and asserts zero balances. Before the XLM buy steps it moves the demo pool 150 bps below the Reflector oracle, and before the XLM sell steps it moves the pool 150 bps above it (same logic as `move-price`). The run therefore does not depend on where the pool price was left. It needs `KEEPER_SECRET`, `ADMIN_SECRET` and `DEPLOY_SECRET` in `.env`.
 
 ---
 
