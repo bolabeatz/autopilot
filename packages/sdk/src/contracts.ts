@@ -101,18 +101,14 @@ export async function createVault(
   factory: string,
   owner: string,
   params: {
-    quoteAsset: string;
-    router: string;
-    oracle: string;
     maxSlippageBps: number;
     maxOracleAgeSecs: number;
   },
 ): Promise<Transaction> {
+  // The factory pins the quote asset, router and oracle; the caller only picks
+  // the owner, slippage cap and oracle age limit.
   return buildInvoke(server, networkPassphrase, source, factory, "create_vault", [
     addr(owner),
-    addr(params.quoteAsset),
-    addr(params.router),
-    addr(params.oracle),
     u32(params.maxSlippageBps),
     u64(params.maxOracleAgeSecs),
   ]);
