@@ -1,0 +1,201 @@
+# Autopilot — set-and-forget orders on Stellar (testnet)
+
+Autopilot is an order desk for Stellar. A user signs one rule with a wallet, and an open keeper executes it when the rule says so. The rules live on-chain in the user's own vault contract, so the keeper needs no trust and holds no funds.
+
+**Testnet only. No real funds. TUSDC is our test token and has no value.**
+
+Event: Stellar Hacks: Full Orbit. Deadline: December 29, 2026, 20:00 UTC.
+
+---
+
+## 1. What it does
+
+| Order type | What it does |
+|---|---|
+| **Recurring buy / sell (DCA)** | Spend or sell a fixed amount on a fixed interval. Total budget limits the order. The first run is one interval after creation. |
+| **Limit sell (take-profit)** | Sell XLM when the Reflector oracle price is at or above the target. One-shot, with optional expiry. |
+| **Stop-loss** | Sell XLM when the Reflector oracle price is at or below the target. One-shot, with optional expiry. |
+| **Buy-the-dip (limit buy)** | Spend TUSDC to buy XLM when the oracle price is at or below the target. One-shot, with optional expiry. |
+
+**Who it is for:** XLM holders, USDC/TUSDC earners, and small treasuries that want to accumulate or take profit without watching charts or handing keys to a bot.
+
+**Hero demo:** DCA. It depends on a timer and a fixed amount, not on a testnet pool price.
+
+---
+
+## 2. How it works
+
+```
+wallet ──signs──> vault contract (per user) ──calls──> Aquarius router (XLM/TUSDC pool)
+                        │
+                        ├── checks rules: due time, trigger, oracle freshness,
+                        │   slippage floor, balance, received >= min_out
+                        └── reads ──> Reflector price feed (XLM/USD, 7 decimals)
+
+keeper (open, untrusted) ──execute(order_id, min_out, swap_chain_xdr)──> vault
+web app (Next.js) ── reads chain + SQLite cache, builds txs, wallet signs
+```
+
+- **Chain enforces the rule.** The vault checks every rule at execution time. Any failed check reverts the whole transaction: no partial fill, no partial state.
+- **Open keeper.** `execute` has no auth. A caller can only pass `order_id`, `min_out` and the opaque swap chain. The vault fixes the router, the pair, the recipient (the owner) and the amounts in config and order state.
+- **Slippage guard.** The vault computes an oracle floor: expected output at the Reflector price minus the order's max slippage (default 1%, hard cap 2%). It rejects `min_out` below the floor, then measures the real `token_out` balance increase of the vault and rejects a result below `min_out`.
+- **One pair, one venue, one oracle.** XLM + TUSDC on the Aquarius testnet router; Reflector SEP-40 external feed for the price (TUSDC is treated as pegged to USD). No SDEX on testnet.
+- **SQLite is a cache only.** `data/autopilot.db` holds vaults, orders, attempts and prices for fast UI reads. Deleting it does not lose funds or chain state; read-only `/app?vault=<C...>` still works and the keeper rebuilds orders from the chain.
+
+Repository map: `contracts/vault`, `contracts/factory` (Rust/Soroban), `packages/sdk` (contract calls, quote, oracle, math, events), `apps/keeper` (keeper loop, SQLite), `apps/web` (Next.js UI + API routes), `scripts/` (deploy, seed, doctor, e2e, move-price, demo), `deployments/testnet.json` (public addresses), `docs/` (evidence, spikes, liquidity).
+
+---
+
+## 3. Deployed contracts (Stellar testnet)
+
+From `deployments/testnet.json` (public addresses only, no secrets):
+
+| Item | Address |
+|---|---|
+| Factory | `CA4J2FFNSMN5K4IZ37TWYKKWU2JYDHEGPWGKD5VGTIDZLCW6OY3UH6XO` |
+| Aquarius router | `CBCFTQSPDBAIZ6R6PJQKSQWKNKWH2QIV3I4J72SHWBIK3ADRRAM5A6GD` |
+| Reflector external feed | `CCYOZJCOPG34LLQQ7N24YXBM7LL62R7ONMZ3G6WZAAYPB5OYKOMJRN63` |
+| XLM (native SAC) | `CDLZFC3SYJYDZT7K67VZ75HPJVIEUVNIXF47ZG2FB2RMQQVU2HHGCYSC` |
+| TUSDC (test token) SAC | `CBFJB4R6NY5BUOHNKCFDSDCTH4CZCQNKZPOHZNVINIPSQXBHYFANBHBI` |
+| TUSDC issuer (testnet only) | `GCNG6FRBXZCP6MXAYCJ6BOWHCXPSYCHVRDXEY43LHSANGBV4ZBPXUFBL` |
+| Demo pool (XLM/TUSDC) | `CDJGE5DRAJ74IOKGUWVKUF3LYPBSMX7FAXPAVE3VJOSFSBHOG23LQHWB` |
+| Deployed at ledger | `6368303` |
+
+Explorer links: `https://stellar.expert/explorer/testnet/contract/<address>` and `.../tx/<hash>`.
+
+---
+
+## 4. Evidence (real testnet transactions)
+
+Full append-only log with ledger numbers: [`docs/evidence.md`](docs/evidence.md). Sample rows from the current deployment:
+
+| What it proves | Tx hash |
+|---|---|
+| Factory created a vault | `1d2804d03f290580cb8dd66bd9834bea213a99349f18f7a09f1b331c6529e3de` |
+| Keeper filled DCA order #1 (10 TUSDC -> XLM), no manual execute call | `5969337457f7707231c2eeae422c82524b22212244c3de3cfa1c0bed3b0d06bd` |
+| Owner cancelled DCA order #1 | `683ea4e7fda292d0b03e5f09121dedeb93c88785bef858c3baca2a6e8e88e937` |
+| Keeper filled buy-the-dip trigger #2 | `21fc0c0bc50142d6b193969b6647d1e5ff4982f0aa08c62038d2fba50a23d6c1` |
+| Owner withdrew all TUSDC (test token) | `54ac55350f4341c5a111290ed589d47b501c539b050c44d938ae6593ab862554` |
+| Owner withdrew all XLM | `a0cc4981c55acb1015f28728c89be67f4929ac41b6014f8770e2836f2d777676` |
+
+Testnet pool transactions (init and deposit) are recorded in the shell output of `npm run seed`; only tx hashes that were actually observed are listed in `docs/evidence.md`. `npm run e2e` adds one row per step each time it passes.
+
+---
+
+## 5. How to run
+
+Requirements: Node `22.12+`, Rust toolchain with the pinned `soroban-sdk = 30.0.0`, Stellar CLI `30.0.1` (only needed to build/deploy contracts). `@stellar/stellar-sdk` is pinned to `17.4.0`.
+
+```bash
+npm install                 # install workspaces (sdk, keeper, web)
+cp .env.example .env        # fill or leave keys empty (testnet keys only)
+
+npm run deploy              # build + deploy factory and TUSDC SAC; writes deployments/testnet.json
+npm run seed                # create/seed the XLM/TUSDC demo pool (idempotent)
+npm run doctor              # health checks; exit 1 on failure
+
+npm run demo                # ONE COMMAND: starts web (http://localhost:3000) + keeper
+```
+
+`npm run demo` prints the URL, starts the Next.js app and the keeper loop together, and stops both on Ctrl+C. If `KEEPER_SECRET` is missing, the demo script (testnet only) generates a key, saves it in `.env`, and funds it with Friendbot.
+
+Other commands:
+
+```bash
+npm test                    # cargo test --workspace + vitest (sdk + keeper)
+npm run build               # build the web app (Next.js, webpack mode)
+npm run dev                 # web only (port 3000)
+npm run keeper              # keeper loop only
+npm run e2e                 # full testnet flow; appends rows to docs/evidence.md
+npm run move-price -- --to 0.095    # move the demo pool price (down/up) for trigger demos
+npm run seed                # rebuild/top up the demo pool after a testnet reset
+```
+
+Env vars (names only; secrets live in `.env` which is gitignored — never commit it):
+
+| Name | Used by | Secret? |
+|---|---|---|
+| `STELLAR_NETWORK` | all | no |
+| `RPC_URL`, `HORIZON_URL`, `AQUARIUS_API_URL` | keeper, web, scripts | no |
+| `DEPLOY_SECRET` | deploy, seed (testnet only) | **yes** |
+| `KEEPER_SECRET` | keeper, web tick | **yes** |
+| `ADMIN_SECRET` | seed, move-price, web demo faucet (TUSDC issuer, testnet only) | **yes** |
+| `KEEPER_INTERVAL_MS` (default 15000), `KEEPER_DRY_RUN` (0/1) | keeper | no |
+| `DEMO_MAX_ORDER_XLM` (default 20) | keeper, web | no |
+| `DATA_DIR` (default `./data`) | keeper, web | no |
+| `DEMO_TICK_TOKEN` | web keeper tick + faucet on non-local hosts | **yes (demo only)** |
+
+### Web app
+
+- `/` — landing page: what Autopilot does, how it works, order types, the on-chain checks, FAQ and honest limits. Links to `/app`.
+- `/app` — the product dashboard: connect wallet (Varial/Freighter, xBull, Lobstr, Albedo, Hana, Rabet via Stellar Wallets Kit), create vault, deposit/withdraw XLM and TUSDC, create DCA / limit sell / stop-loss / buy-the-dip orders, cancel, pause/resume, recent keeper attempts with tx links, live Reflector price and demo pool price, "Run keeper now".
+- Read-only mode: `/app?vault=<C...>` works with no wallet.
+- Test funds (testnet only, local hosts only): buttons for Friendbot XLM, TUSDC trustline and 500 test TUSDC from the issuer. TUSDC is a test token.
+- Loading feedback: a thin ticket-yellow bar at the top for route changes, wallet connect and transactions; skeleton cards for prices, vault and orders while data loads; and route loading screens with a moving ticket runner. All motion turns off with `prefers-reduced-motion`.
+- API: `/api/health`, `/api/state`, `/api/orders`, `/api/quote`, `/api/prices`, `/api/keeper/tick`, `/api/tx/build`, `/api/tx/submit`, `/api/faucet`. Routes that spend testnet funds or run the keeper are local-only, or need the `x-demo-tick-token` header when `DEMO_TICK_TOKEN` is set.
+
+---
+
+## 6. Testnet limits and design responses
+
+Public testnet pools are thin and mispriced. Measured on December 21, 2026, XLM -> test USDC quotes ranged from 1.5662 (1 XLM) to 1.269 (500 XLM), and the reverse route gave nonsense. The classic SDEX testnet book is broken.
+
+Our responses (details in [`docs/testnet-liquidity.md`](docs/testnet-liquidity.md)):
+
+- **Triggers read Reflector, not pool prices.** Targets are near the live testnet price. The pool only executes.
+- **Seeded demo pool.** XLM/TUSDC, seeded with 50,000 XLM + 5,000 TUSDC (0.10 TUSDC per XLM), pool fee 0.30%. TUSDC exists only in our pool, so routes stay inside it. Measured on December 22, 2026 after the two e2e rehearsals: 47,828.2241070 XLM and 5,228.0121359 TUSDC, pool mid 0.1093080 TUSDC per XLM; 10 XLM -> 1.0895745 TUSDC, price impact about 1 bps.
+- **Move the pool to follow the oracle.** The Reflector feed moves every ~5 minutes; the demo pool does not. On December 22 the oracle dropped to 0.1102 while the pool stayed at 0.1118, so the e2e DCA buy waited (`price_off_market`) and did not fill. `npm run move-price -- --to 0.1060` moved the pool below the oracle; `npm run e2e` then passed twice. Buy-XLM orders (DCA buy, buy-the-dip) need the pool at or below the oracle; sell-XLM orders need it at or above. If it is not, the order waits.
+- **Small demo orders: 5–20 XLM.** Over 2% slippage is impossible to accept: the vault caps max slippage at 200 bps.
+- **Quote worse than the oracle floor = waiting, not a fill.** A mispriced pool cannot execute an order.
+- **Stale oracle or no route = waiting.** No funds move; the keeper records a waiting row and retries with 60 s backoff.
+- **Reset safety.** `npm run deploy` + `npm run seed` rebuild everything after a testnet reset; `npm run seed` is idempotent and tops up a pool below 80% of seed on either side; `npm run move-price -- --to 0.095` moves the pool for stop-loss/limit demos; `npm run doctor` proves health.
+
+---
+
+## 7. What is real, what is test-only, what is not built
+
+**Real on testnet (verified with tx hashes in `docs/evidence.md`):**
+- Vault + factory contracts with unit tests (16 vault + 3 factory cases: auth, validation, timing, triggers, stale/future oracle, slippage floor, router-short revert, pause, cancel, double-execute, insufficient balance, buy-the-dip math).
+- Keeper loop with SQLite cache: executes due DCA and triggered orders without manual calls, waits on stale oracle/off-market quote, backs off, never logs secrets.
+- SDK (typed contract calls, Aquarius quote client, Reflector read/normalize, floor math, event decode) with vitest tests (37 total with keeper).
+- Web app with wallet connect, vault creation, deposit/withdraw, order creation/cancel, pause, attempts table, read-only mode.
+- Scripts: deploy, seed, doctor, move-price, e2e, demo.
+
+**Test-only:**
+- TUSDC: our test token (7 decimals, issuer in `deployments/testnet.json`). It has no value and is not USDC.
+- Everything is on Stellar testnet. No mainnet deployment, no real funds.
+- The web demo faucet mints test TUSDC and calls Friendbot. Local hosts only (or token-gated). It is not part of the product.
+
+**Not built (stretch, after the MVP):**
+- Passkey smart account (Smart Account Kit / OpenZeppelin).
+- Delegated-auth keeper via CAP-71 (`PolicyDelegate` contract). Designed in `ARCHITECTURE.md` §14, not built.
+- Soroswap fallback venue (needs an API key).
+- Event indexer via RPC `queryEvents` (beta). The MVP reads state from the chain and uses SQLite for keeper attempts only.
+
+**Honest limits:**
+- Not audited. Not mainnet-ready.
+- Funds sit in the user's own vault contract. Only the owner can withdraw, cancel, pause or change settings, but the contract holds the funds. We do not call this a "non-custodial smart account".
+- One pair (XLM + TUSDC), one venue (Aquarius), one oracle (Reflector). TUSDC is treated as pegged to 1 USD for the oracle normalization; mainnet would use real USDC.
+- Reflector's testnet feed updates about every 5 minutes. When the oracle is older than 300 s, orders wait and `doctor` fails the oracle check until the next update.
+- SQLite is a cache. Deleting `data/autopilot.db` loses keeper attempt history (not funds); `npm run deploy` + `npm run seed` are needed after a testnet reset.
+- The keeper soft-caps sell-XLM orders at `DEMO_MAX_ORDER_XLM` (default 20 XLM). This is a demo guard, not a product limit.
+
+---
+
+## 8. Tests
+
+```bash
+npm test     # cargo test --workspace (contracts) + vitest (sdk + keeper)
+npm run e2e  # full testnet flow: vault, deposit, DCA fill by keeper, cancel,
+             # buy-the-dip trigger fill, withdraw; appends to docs/evidence.md
+npm run build
+npm run typecheck
+```
+
+`scripts/e2e.ts` is the release gate. It creates a fresh testnet owner, mints test TUSDC, creates a vault, deposits, creates a DCA, lets the keeper fill it, cancels, creates a buy-the-dip trigger, lets the keeper fill it, then withdraws everything and asserts zero balances.
+
+---
+
+## 9. License
+
+MIT. See [`LICENSE`](LICENSE).

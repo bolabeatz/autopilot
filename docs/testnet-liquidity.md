@@ -1,0 +1,105 @@
+# Testnet liquidity — measured notes
+
+**Date of measurements:** December 21, 2026 (Stellar testnet).
+**Status:** Testnet only. TUSDC is a test token with no value. It is not USDC.
+
+---
+
+## 1. Public Aquarius testnet pools (measured)
+
+| What we measured | Result |
+|---|---|
+| Aquarius testnet API | 697 pools; `POST /find-path/` works with no key |
+| XLM -> test USDC | 1 XLM -> 1.5662; 5 -> 7.8165; 50 -> 76.5754; 100 -> 150.218; 500 -> 634.32 (per-XLM rate 1.566 -> 1.269; ~19% hit at 500 XLM) |
+| Test USDC -> XLM | Nonsense: 1, 10, 50 USDC -> 255, 1,684, 4,109 XLM (multi-hop via test-only tokens) |
+| Classic SDEX testnet book (XLM/test-USDC) | Bids near 0.13, asks near 3.33 — broken |
+| Soroswap testnet API | Works, needs a free `sk_` key |
+
+Decisions:
+- Use Aquarius, small orders only. Never route on SDEX testnet.
+- Do not use public test pools as a price source. Triggers read Reflector.
+- Seed our own XLM/TUSDC pool so quotes are deterministic.
+
+---
+
+## 2. Seeded demo pool
+
+| Item | Value |
+|---|---|
+| Pair | XLM (native SAC) + TUSDC (our test token, 7 decimals) |
+| Pool contract | `CDJGE5DRAJ74IOKGUWVKUF3LYPBSMX7FAXPAVE3VJOSFSBHOG23LQHWB` |
+| Pool index | `9ac7a9cde23ac2ada11105eeaa42e43c2ea8332ca0aa8f41f58d7160274d718e` (standard pool, 30 bps = 0.30%) |
+| Router | `CBCFTQSPDBAIZ6R6PJQKSQWKNKWH2QIV3I4J72SHWBIK3ADRRAM5A6GD` |
+| Token order (router) | `[TUSDC, XLM]` — sorted ascending by contract bytes |
+| Seed targets | 50,000 XLM + 5,000 TUSDC -> 0.10 TUSDC per XLM |
+| Pool creation cost | 1 AQUA (`init_standard_pool`, 7 decimals) + AQUA trustline for the seeder |
+| Seed script | `scripts/seed-pool.ts` (`npm run seed`), idempotent |
+
+How `npm run seed` decides:
+- Pool missing from `router.get_pools(tokens)` -> create pool, deposit the full seed in sorted token order, save `demoPool` in `deployments/testnet.json`.
+- Pool found and both reserves >= 80% of seed targets -> "pool is healthy; nothing to do".
+- Pool found but one side below target -> deposit the missing amounts in the current pool ratio. The router needs balanced amounts; unbalanced deposits failed with `Error(Contract, #10)`.
+- The seeder is `DEPLOY_SECRET`; TUSDC is minted by `ADMIN_SECRET` (the issuer) after a classic `ChangeTrust` on the seeder account. XLM is collected by funding fresh accounts with Friendbot and sending their XLM to the seeder (testnet only).
+
+Observed reserves after the seed and the demo price moves (December 21, 2026):
+- Reserves: 47,281.2435962 XLM, 5,288.1603367 TUSDC; pool mid price 0.1118447 TUSDC per XLM. (Reserves drift during demos; `seed` tops up when either side falls below 80% of target.)
+
+Observed reserves after the December 22, 2026 rehearsals:
+- Reserves: 47,828.2241070 XLM, 5,228.0121359 TUSDC; pool mid price 0.1093080 TUSDC per XLM.
+- On December 22 the Reflector feed moved down to 0.1102 while the pool was still at 0.1118. The e2e DCA buy (10 TUSDC -> XLM) then waited with `price_off_market` (oracle floor above the pool quote) and the run timed out. `npm run move-price -- --to 0.1060` moved the pool to 0.1059957 (about 430 bps below the 0.1107585 oracle); `npm run e2e` then passed twice. This is the designed behavior: an off-market pool makes the order wait, it does not fill at a bad price.
+
+---
+
+## 3. Measured quotes on the seeded pool
+
+Aquarius `find-path`, XLM -> TUSDC, December 21, 2026 (raw units, 7 decimals):
+
+| Amount in | `amount_with_fee` out | Output (TUSDC) |
+|---|---|---|
+| 1 XLM (`10000000`) | `1115068` | 0.1115068 |
+| 5 XLM (`50000000`) | `5574874` | 0.5574874 |
+| 10 XLM (`100000000`) | `11148573` | 1.1148573 |
+| 20 XLM (`200000000`) | `22292447` | 2.2292447 |
+
+Price impact at 10 XLM is about 1 bps (doctor check: `10 XLM -> 11148573 raw TUSDC, price impact 1 bps`). Demo orders are 5–20 XLM.
+
+Measured again on December 22, 2026 after the two e2e rehearsals: doctor check `demo pool quote: 10 XLM -> 10895745 raw TUSDC, price impact 1 bps`; oracle price7 `1112237`, age 193 s.
+
+---
+
+## 4. Reflector oracle (triggers use this)
+
+| Item | Value |
+|---|---|
+| Feed | `CCYOZJCOPG34LLQQ7N24YXBM7LL62R7ONMZ3G6WZAAYPB5OYKOMJRN63` (external feed, USD base, `Asset::Other("XLM")`, 14 decimals) |
+| Normalization | `price7 = raw * 10^7 / 10^decimals`, 7 decimals, quote per 1 XLM |
+| TUSDC handling | Treated as pegged to 1 USD for normalization (testnet only) |
+| Freshness rule | max age 300 s; reject timestamps more than 60 s in the future |
+| Observed | price7 `1111441` (0.1111441 TUSDC per XLM), age 130 s; testnet feed updates about every 5 minutes |
+
+If the feed is older than 300 s, the vault rejects the execution, the keeper records `waiting: stale_oracle`, the UI shows "oracle price is stale — orders wait", and `doctor` fails its oracle check until the next update.
+
+---
+
+## 5. Reset and demo steps
+
+When testnet resets (or the pool is empty):
+
+```bash
+npm run deploy      # rebuild factory + TUSDC SAC; writes deployments/testnet.json
+npm run seed        # create the pool (or top it up) and save demoPool
+npm run doctor      # health checks; wait for a fresh oracle update if needed
+```
+
+Trigger demo (stop-loss / limit sell):
+
+```bash
+npm run move-price -- --to 0.095    # move the pool price down (sell XLM) or up (buy XLM with TUSDC)
+npm run move-price -- --to 0.111
+```
+
+`move-price` swaps in the demo pool through `router.swap_chained` using `DEPLOY_SECRET` (testnet only). It sizes the swap with the constant-product formula (0.30% pool fee) and an Aquarius quote, and iterates up to 3 times to land within 50 bps of the target (override with `--tolerance-bps`). Remember: triggers compare the **Reflector** price, not the pool price. The pool is where the swap executes; if the pool quote is worse than the oracle floor, the order waits (`price_off_market`) instead of filling.
+
+Observed on this deployment: `--to 0.111` landed 0.1110022; `--to 0.108` landed 0.1079977; `--to 0.1060` landed 0.1059957 (tx `6d8c726e91eb96cd5aa521f2b742d0c6cda7ee8e1ec317ad0b4c20bec8325a74`). After a testnet reset, re-run `npm run e2e` and re-record evidence in `docs/evidence.md`.
+
+Before a rehearsal, compare the pool mid price (app price strip, `doctor` quote, or `move-price` output) with the Reflector oracle. Buy-XLM orders (DCA buy, buy-the-dip) fill only when the pool is at or below the oracle within the order's slippage cap; sell-XLM orders (DCA sell, limit sell, stop-loss) fill only when the pool is at or above the oracle within the cap. If the oracle has drifted, run `npm run move-price -- --to <TUSDC per XLM>` to bring the pool back.
