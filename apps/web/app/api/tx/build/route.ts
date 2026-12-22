@@ -15,6 +15,7 @@ import {
   setPaused,
   withdraw,
 } from "@autopilot/sdk";
+import { withFeeBumpFallback } from "@/lib/fee-bump";
 import { errorMessage, getDeployment, getServer } from "@/lib/server";
 
 export const runtime = "nodejs";
@@ -93,7 +94,7 @@ export async function POST(req: Request) {
     }
     const input = parsed.data;
     const deployment = getDeployment();
-    const server = getServer(deployment);
+    const server = withFeeBumpFallback(getServer(deployment));
     const passphrase = deployment.networkPassphrase;
     const { xlm } = deployment;
     const quoteSac = deployment.quoteAsset.sac;

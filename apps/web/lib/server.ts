@@ -46,6 +46,12 @@ export function adminSecret(): string | null {
   return value && /^S[A-Z2-7]{55}$/.test(value) ? value : null;
 }
 
+/** Testnet sponsor that pays the outer fee of a fee-bump transaction. */
+export function deploySecret(): string | null {
+  const value = process.env.DEPLOY_SECRET;
+  return value && /^S[A-Z2-7]{55}$/.test(value) ? value : null;
+}
+
 interface Cache {
   db?: Db;
   server?: { url: string; server: rpc.Server };
