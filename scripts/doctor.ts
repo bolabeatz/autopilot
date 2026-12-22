@@ -104,6 +104,23 @@ async function main(): Promise<void> {
     add("factory deployed", false, err instanceof Error ? err.message.slice(0, 100) : "factory call failed");
   }
 
+  // 3b. The factory pins quote asset, router and oracle; they must match the deployment file.
+  try {
+    if (!source) throw new Error("no funded account to simulate from");
+    const quote = await simulateView<string>(server, TESTNET_PASSPHRASE, source, deployment.factory, "quote_asset");
+    const router = await simulateView<string>(server, TESTNET_PASSPHRASE, source, deployment.factory, "router");
+    const oracle = await simulateView<string>(server, TESTNET_PASSPHRASE, source, deployment.factory, "oracle");
+    const ok =
+      quote === deployment.quoteAsset.sac && router === deployment.router && oracle === deployment.oracle;
+    add(
+      "factory config",
+      ok,
+      ok ? "pinned quote asset, router and oracle match the deployment" : "pinned config does not match deployments/testnet.json",
+    );
+  } catch (err) {
+    add("factory config", false, err instanceof Error ? err.message.slice(0, 100) : "factory config read failed");
+  }
+
   // 4. Reflector feed fresh and decimals sane.
   try {
     if (!source) throw new Error("no funded account to simulate from");

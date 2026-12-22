@@ -1,4 +1,5 @@
 import "dotenv/config";
+import { spawnSync } from "node:child_process";
 import { createHash, randomBytes } from "node:crypto";
 import { appendFileSync, existsSync, readFileSync, writeFileSync } from "node:fs";
 import {
@@ -31,9 +32,40 @@ const NETWORK_PASSPHRASE = TESTNET_PASSPHRASE;
 const DEPLOYMENT_PATH = repoPath("deployments/testnet.json");
 const VAULT_WASM_PATH = repoPath("contracts/target/wasm32v1-none/release/autopilot_vault.wasm");
 const FACTORY_WASM_PATH = repoPath("contracts/target/wasm32v1-none/release/autopilot_factory.wasm");
+const STELLAR_CLI = process.env.STELLAR_CLI ?? "stellar";
 
 function log(line: string): void {
   console.log(`[deploy] ${line}`);
+}
+
+/** True when testnet storage rent pushes the fee above the protocol uint32 fee limit. */
+function isFeeOverflow(err: unknown): boolean {
+  const message = err instanceof Error ? err.message : String(err);
+  return /maximum uint32/i.test(message);
+}
+
+function redact(text: string, secret: string): string {
+  return secret ? text.split(secret).join("***") : text;
+}
+
+/** Run the Stellar CLI, which wraps the transaction fee in a fee bump. */
+function runStellarCli(args: string[], secret: string): string {
+  const res = spawnSync(STELLAR_CLI, args, { encoding: "utf8", timeout: 240_000, env: process.env });
+  if (res.error) {
+    const error = res.error as NodeJS.ErrnoException;
+    if (error.code === "ENOENT") {
+      throw new Error(
+        `Stellar CLI (${STELLAR_CLI}) was not found. Install Stellar CLI 30.0.1 or set STELLAR_CLI, then run the deploy again.`,
+      );
+    }
+    throw new Error(`Stellar CLI failed: ${redact(error.message, secret)}`);
+  }
+  const output = redact(`${res.stdout ?? ""}\n${res.stderr ?? ""}`, secret);
+  if (res.status !== 0) {
+    const tail = output.trim().split("\n").slice(-3).join(" | ");
+    throw new Error(`Stellar CLI failed (exit ${res.status}): ${tail}`);
+  }
+  return output;
 }
 
 function ensureSecret(name: string): Keypair {
@@ -102,6 +134,13 @@ async function main(): Promise<void> {
   const factoryWasmHash = createHash("sha256").update(factoryWasm).digest();
 
   const uploadWasm = async (bytes: Buffer, label: string, hash: Buffer): Promise<void> => {
+    // Skip the upload when this exact wasm is already on-chain (re-running deploy).
+    const codeKey = xdr.LedgerKey.contractCode(new xdr.LedgerKeyContractCode({ hash }));
+    const onChain = await server.getLedgerEntries(codeKey);
+    if (onChain.entries.length > 0) {
+      log(`${label} wasm is already on-chain; reusing it`);
+      return;
+    }
     try {
       const account = await server.getAccount(deployer.publicKey());
       const uploadTx = new TransactionBuilder(account, { fee: BASE_FEE, networkPassphrase: NETWORK_PASSPHRASE })
@@ -115,6 +154,18 @@ async function main(): Promise<void> {
       const message = err instanceof Error ? err.message : String(err);
       if (/exist/i.test(message)) {
         log(`${label} wasm already uploaded; reusing it`);
+      } else if (isFeeOverflow(err)) {
+        log(`${label} wasm upload fee is above the uint32 limit; using Stellar CLI with a fee bump`);
+        const wasmPath = label === "vault" ? VAULT_WASM_PATH : FACTORY_WASM_PATH;
+        runStellarCli(
+          ["contract", "upload", "--wasm", wasmPath, "--source-account", deployer.secret(), "--network", "testnet"],
+          deployer.secret(),
+        );
+        const uploaded = await server.getLedgerEntries(codeKey);
+        if (uploaded.entries.length === 0) {
+          throw new Error(`${label} wasm is not on-chain after the Stellar CLI upload`);
+        }
+        log(`${label} wasm uploaded with Stellar CLI`);
       } else {
         throw err;
       }
@@ -122,31 +173,7 @@ async function main(): Promise<void> {
     log(`${label} wasm hash: ${hash.toString("hex")}`);
   };
 
-  // 1. Upload the vault wasm (factory deploys vaults from this hash) and the factory wasm.
-  await uploadWasm(wasm, "vault", wasmHash);
-  await uploadWasm(factoryWasm, "factory", factoryWasmHash);
-
-  // 2. Deploy the factory with the vault wasm hash as its constructor argument.
-  const salt = randomBytes(32);
-  const account = await server.getAccount(deployer.publicKey());
-  const createTx = new TransactionBuilder(account, { fee: BASE_FEE, networkPassphrase: NETWORK_PASSPHRASE })
-    .addOperation(
-      Operation.createCustomContract({
-        address: Address.fromString(deployer.publicKey()),
-        wasmHash: factoryWasmHash,
-        salt,
-        constructorArgs: [xdr.ScVal.scvBytes(wasmHash)],
-      }),
-    )
-    .setTimeout(120)
-    .build();
-  const preparedCreate = await server.prepareTransaction(createTx);
-  const created = await send(server, preparedCreate as Transaction, deployer);
-  const factory = String(created.returnValue ?? "");
-  if (!factory.startsWith("C")) throw new Error("factory address not returned by createCustomContract");
-  log(`factory deployed: ${factory} (${created.hash})`);
-
-  // 3. Quote asset: reuse an existing TUSDC SAC, or deploy a new one (test token).
+  // 1. Quote asset: reuse an existing TUSDC SAC, or deploy a new one (test token).
   const existing: Deployment | null = existsSync(DEPLOYMENT_PATH)
     ? (JSON.parse(readFileSync(DEPLOYMENT_PATH, "utf8")) as Deployment)
     : null;
@@ -169,6 +196,71 @@ async function main(): Promise<void> {
   } else {
     log(`reusing TUSDC SAC: ${quoteAsset.sac}`);
   }
+  const router = existing?.router ?? TESTNET_ROUTER;
+  const oracle = existing?.oracle ?? REFLECTOR_EXTERNAL_FEED;
+
+  // 2. Upload the vault wasm (factory deploys vaults from this hash) and the factory wasm.
+  await uploadWasm(wasm, "vault", wasmHash);
+  await uploadWasm(factoryWasm, "factory", factoryWasmHash);
+
+  // 3. Deploy the factory. The constructor pins the vault wasm hash and the one
+  // quote asset, router and oracle that every vault from this factory must use.
+  const salt = randomBytes(32);
+  const account = await server.getAccount(deployer.publicKey());
+  const createTx = new TransactionBuilder(account, { fee: BASE_FEE, networkPassphrase: NETWORK_PASSPHRASE })
+    .addOperation(
+      Operation.createCustomContract({
+        address: Address.fromString(deployer.publicKey()),
+        wasmHash: factoryWasmHash,
+        salt,
+        constructorArgs: [
+          xdr.ScVal.scvBytes(wasmHash),
+          Address.fromString(quoteAsset.sac).toScVal(),
+          Address.fromString(router).toScVal(),
+          Address.fromString(oracle).toScVal(),
+        ],
+      }),
+    )
+    .setTimeout(120)
+    .build();
+  let factory = "";
+  let factoryTxHash: string | undefined;
+  try {
+    const preparedCreate = await server.prepareTransaction(createTx);
+    const created = await send(server, preparedCreate as Transaction, deployer);
+    factory = String(created.returnValue ?? "");
+    factoryTxHash = created.hash;
+    if (!factory.startsWith("C")) throw new Error("factory address not returned by createCustomContract");
+  } catch (err) {
+    if (!isFeeOverflow(err)) throw err;
+    log("factory deployment fee is above the uint32 limit; using Stellar CLI with a fee bump");
+    const output = runStellarCli(
+      [
+        "contract",
+        "deploy",
+        "--wasm",
+        FACTORY_WASM_PATH,
+        "--source-account",
+        deployer.secret(),
+        "--network",
+        "testnet",
+        "--",
+        "--vault_wasm_hash",
+        wasmHash.toString("hex"),
+        "--quote_asset",
+        quoteAsset.sac,
+        "--router",
+        router,
+        "--oracle",
+        oracle,
+      ],
+      deployer.secret(),
+    );
+    const match = output.match(/\bC[A-Z2-7]{55}\b/);
+    if (!match) throw new Error("Stellar CLI deploy did not return a factory address");
+    factory = match[0];
+  }
+  log(`factory deployed: ${factory}${factoryTxHash ? ` (${factoryTxHash})` : " (Stellar CLI fee bump)"}`,);
 
   const latest = await server.getLatestLedger();
   const deployment: Deployment = {
@@ -177,8 +269,8 @@ async function main(): Promise<void> {
     rpcUrl: RPC_URL,
     horizonUrl: HORIZON_URL,
     factory,
-    router: existing?.router ?? TESTNET_ROUTER,
-    oracle: existing?.oracle ?? REFLECTOR_EXTERNAL_FEED,
+    router,
+    oracle,
     xlm: TESTNET_XLM_SAC,
     quoteAsset,
     demoPool: existing?.demoPool ?? "",
