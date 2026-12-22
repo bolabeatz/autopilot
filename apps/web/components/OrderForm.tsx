@@ -1,0 +1,297 @@
+"use client";
+
+import { useEffect, useState } from "react";
+import { errorText, expectedOut, formatPrice, formatUnits, parseUnits, QUOTE_CODE, XLM_CODE } from "@/lib/format";
+import { CARD, INPUT, BTN, BTN_GHOST_SM } from "@/lib/ui";
+
+type OrderType = "dca-buy" | "dca-sell" | "limit-sell" | "stop-loss" | "buy-dip";
+
+const TYPES: Array<{ id: OrderType; label: string; short: string; help: string }> = [
+  {
+    id: "dca-buy",
+    label: "Recurring buy (DCA)",
+    short: "Recurring buy",
+    help: "Recurring buy: spend TUSDC to buy XLM on a timer. The first run is one interval after you create it.",
+  },
+  {
+    id: "dca-sell",
+    label: "Recurring sell (DCA)",
+    short: "Recurring sell",
+    help: "Recurring sell: sell a fixed amount of XLM for TUSDC on a timer.",
+  },
+  {
+    id: "limit-sell",
+    label: "Limit sell",
+    short: "Limit sell",
+    help: "Sell XLM when the Reflector price is at or above your target. One-shot.",
+  },
+  {
+    id: "stop-loss",
+    label: "Stop-loss",
+    short: "Stop-loss",
+    help: "Sell XLM when the Reflector price is at or below your target. One-shot.",
+  },
+  {
+    id: "buy-dip",
+    label: "Buy-the-dip",
+    short: "Buy-the-dip",
+    help: "Spend TUSDC to buy XLM when the Reflector price is at or below your target. One-shot.",
+  },
+];
+
+const INTERVALS = [
+  { value: "60", label: "1 minute (demo)" },
+  { value: "300", label: "5 minutes" },
+  { value: "86400", label: "Daily" },
+  { value: "604800", label: "Weekly" },
+];
+
+const EXPIRIES = [
+  { value: "3600", label: "1 hour" },
+  { value: "86400", label: "1 day" },
+  { value: "2592000", label: "30 days" },
+  { value: "0", label: "No expiry" },
+];
+
+const SLIPPAGES = [
+  { value: "50", label: "0.50%" },
+  { value: "100", label: "1.00% (default)" },
+  { value: "200", label: "2.00% (hard cap)" },
+];
+
+export default function OrderForm({
+  vault,
+  xlm,
+  quoteSac,
+  oraclePrice7,
+  disabled,
+  busy,
+  onSubmit,
+}: {
+  vault: string;
+  xlm: string;
+  quoteSac: string;
+  oraclePrice7: string | null;
+  disabled: boolean;
+  busy: boolean;
+  onSubmit: (body: Record<string, unknown>, label: string) => Promise<void>;
+}) {
+  const [type, setType] = useState<OrderType>("dca-buy");
+  const [amount, setAmount] = useState("10");
+  const [runs, setRuns] = useState("4");
+  const [intervalSecs, setIntervalSecs] = useState("60");
+  const [targetPrice, setTargetPrice] = useState("");
+  const [expirySecs, setExpirySecs] = useState("2592000");
+  const [slippageBps, setSlippageBps] = useState("100");
+  const [formError, setFormError] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!targetPrice && oraclePrice7) {
+      setTargetPrice(formatUnits(oraclePrice7, 7, 4));
+    }
+  }, [oraclePrice7, targetPrice]);
+
+  const info = TYPES.find((t) => t.id === type)!;
+  const isDca = type === "dca-buy" || type === "dca-sell";
+  const sellXlm = type === "dca-sell" || type === "limit-sell" || type === "stop-loss";
+  const inToken = sellXlm ? xlm : quoteSac;
+  const outToken = sellXlm ? quoteSac : xlm;
+  const inUnit = sellXlm ? XLM_CODE : QUOTE_CODE;
+  const outUnit = sellXlm ? QUOTE_CODE : XLM_CODE;
+
+  let estimate: string | null = null;
+  if (oraclePrice7 && /^\d+(\.\d+)?$/.test(amount.trim())) {
+    try {
+      const raw = parseUnits(amount);
+      if (raw > 0n) {
+        const out = expectedOut(raw, BigInt(oraclePrice7), sellXlm);
+        estimate = `${formatUnits(out)} ${outUnit} at the current Reflector price (before slippage)`;
+      }
+    } catch {
+      estimate = null;
+    }
+  }
+
+  let targetText: string | null = null;
+  if (!isDca && /^\d+(\.\d+)?$/.test(targetPrice.trim())) {
+    try {
+      const raw = parseUnits(targetPrice);
+      if (raw > 0n) targetText = formatPrice(raw);
+    } catch {
+      targetText = null;
+    }
+  }
+
+  async function handleSubmit(event: React.FormEvent) {
+    event.preventDefault();
+    setFormError(null);
+    try {
+      const bps = Number(slippageBps);
+      const rawAmount = parseUnits(amount);
+      if (rawAmount <= 0n) throw new Error("amount must be positive");
+      if (isDca) {
+        const runCount = Number(runs);
+        if (!Number.isInteger(runCount) || runCount < 1 || runCount > 10_000) {
+          throw new Error("number of runs must be a whole number from 1 to 10000");
+        }
+        const totalBudget = rawAmount * BigInt(runCount);
+        await onSubmit(
+          {
+            action: "create_dca",
+            vault,
+            tokenIn: inToken,
+            tokenOut: outToken,
+            amountPerRun: rawAmount.toString(),
+            totalBudget: totalBudget.toString(),
+            intervalSecs: Number(intervalSecs),
+            maxSlippageBps: bps,
+          },
+          `Create ${info.short.toLowerCase()} order`,
+        );
+      } else {
+        const rawTarget = parseUnits(targetPrice);
+        if (rawTarget <= 0n) throw new Error("target price must be positive");
+        const expiresAt = expirySecs === "0" ? 0 : Math.floor(Date.now() / 1000) + Number(expirySecs);
+        await onSubmit(
+          {
+            action: "create_trigger",
+            vault,
+            tokenIn: inToken,
+            tokenOut: outToken,
+            amountIn: rawAmount.toString(),
+            triggerPrice: rawTarget.toString(),
+            direction: type === "limit-sell" ? "above" : "below",
+            expiresAt,
+            maxSlippageBps: bps,
+          },
+          `Create ${info.short.toLowerCase()} order`,
+        );
+      }
+    } catch (err) {
+      setFormError(errorText(err, "could not create the order"));
+    }
+  }
+
+  return (
+    <section className={CARD}>
+      <p className="nb-label text-muted">New order</p>
+      <h2 className="mt-1 text-2xl font-extrabold tracking-tight">Create an order</h2>
+      <p className="mt-1 text-sm text-muted">
+        Demo size: 5–20 XLM. Slippage is capped at 2% by the vault. TUSDC is a test token.
+      </p>
+
+      <div className="mt-4 flex flex-wrap gap-2">
+        {TYPES.map((t) => (
+          <button
+            key={t.id}
+            type="button"
+            onClick={() => {
+              setType(t.id);
+              setFormError(null);
+            }}
+            className={t.id === type ? "nb-btn nb-btn-sm" : BTN_GHOST_SM}
+            aria-pressed={t.id === type}
+          >
+            {t.label}
+          </button>
+        ))}
+      </div>
+      <p className="mt-3 text-sm leading-relaxed text-ink/80">{info.help}</p>
+
+      <form className="mt-4 space-y-4" onSubmit={(e) => void handleSubmit(e)}>
+        <div className="grid gap-4 sm:grid-cols-2">
+          <label className="block text-sm">
+            <span className="nb-label mb-1 block text-muted">
+              {isDca ? `Amount per run (${inUnit})` : `Amount (${inUnit})`}
+            </span>
+            <input
+              className={INPUT}
+              inputMode="decimal"
+              value={amount}
+              onChange={(e) => setAmount(e.target.value)}
+              placeholder="10"
+            />
+          </label>
+
+          {isDca ? (
+            <>
+              <label className="block text-sm">
+                <span className="nb-label mb-1 block text-muted">Number of runs</span>
+                <input
+                  className={INPUT}
+                  inputMode="numeric"
+                  value={runs}
+                  onChange={(e) => setRuns(e.target.value)}
+                />
+              </label>
+              <label className="block text-sm">
+                <span className="nb-label mb-1 block text-muted">Interval</span>
+                <select className={INPUT} value={intervalSecs} onChange={(e) => setIntervalSecs(e.target.value)}>
+                  {INTERVALS.map((i) => (
+                    <option key={i.value} value={i.value}>
+                      {i.label}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            </>
+          ) : (
+            <>
+              <label className="block text-sm">
+                <span className="nb-label mb-1 block text-muted">Target price (TUSDC per XLM)</span>
+                <input
+                  className={INPUT}
+                  inputMode="decimal"
+                  value={targetPrice}
+                  onChange={(e) => setTargetPrice(e.target.value)}
+                  placeholder="0.1000"
+                />
+              </label>
+              <label className="block text-sm">
+                <span className="nb-label mb-1 block text-muted">Expires</span>
+                <select className={INPUT} value={expirySecs} onChange={(e) => setExpirySecs(e.target.value)}>
+                  {EXPIRIES.map((o) => (
+                    <option key={o.value} value={o.value}>
+                      {o.label}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            </>
+          )}
+
+          <label className="block text-sm">
+            <span className="nb-label mb-1 block text-muted">Max slippage</span>
+            <select className={INPUT} value={slippageBps} onChange={(e) => setSlippageBps(e.target.value)}>
+              {SLIPPAGES.map((s) => (
+                <option key={s.value} value={s.value}>
+                  {s.label}
+                </option>
+              ))}
+            </select>
+          </label>
+        </div>
+
+        <div className="nb-inset p-3 text-sm">
+          {estimate ? <p>Estimated output: {estimate}.</p> : <p className="text-muted">Enter an amount to see an estimate.</p>}
+          {oraclePrice7 ? (
+            <p className="mono mt-1 text-xs text-muted">
+              Current Reflector price: {formatPrice(oraclePrice7)}
+              {targetText ? ` · Target: ${targetText}` : ""}
+            </p>
+          ) : (
+            <p className="mt-1 text-xs font-medium text-down">Oracle price is not available right now.</p>
+          )}
+        </div>
+
+        {formError ? (
+          <p className="border-2 border-ink bg-[#ffd4cd] px-3 py-2 text-sm font-medium">{formError}</p>
+        ) : null}
+
+        <button type="submit" className={BTN} disabled={disabled || busy}>
+          {busy ? "Waiting for wallet…" : `Create ${info.short.toLowerCase()} order`}
+        </button>
+      </form>
+    </section>
+  );
+}

@@ -1,0 +1,24 @@
+import type { NextConfig } from "next";
+
+const nextConfig: NextConfig = {
+  agentRules: false,
+  devIndicators: false,
+  experimental: { agentUpgrade: false },
+  // Dev only: let the cloud preview hosts load dev chunks (HMR and client bundles).
+  allowedDevOrigins: ["*.freebuff.site", "*.agent37.app"],
+  transpilePackages: ["@autopilot/sdk", "@autopilot/keeper"],
+  // Keep one @stellar/stellar-sdk copy on the server: the SDK package and the API routes
+  // must share the same Transaction class, or prepareTransaction's instanceof check fails.
+  serverExternalPackages: ["better-sqlite3", "@stellar/stellar-sdk"],
+  // Workspace packages use ESM ".js" specifiers that point to ".ts" sources.
+  webpack(config) {
+    config.resolve = config.resolve ?? {};
+    config.resolve.extensionAlias = {
+      ".js": [".ts", ".tsx", ".js"],
+      ".mjs": [".mts", ".mjs"],
+    };
+    return config;
+  },
+};
+
+export default nextConfig;
