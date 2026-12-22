@@ -1,0 +1,20 @@
+{
+  "name": "@autopilot/keeper",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    "./db": "./src/db.ts",
+    "./loop": "./src/loop.ts",
+    "./chain": "./src/chain.ts",
+    "./sync": "./src/sync.ts",
+    "./decide": "./src/decide.ts",
+    "./env": "./src/env.ts"
+  },
+  "dependencies": {
+    "@autopilot/sdk": "0.1.0",
+    "better-sqlite3": "^13.2.0",
+    "dotenv": "^16.4.0",
+    "zod": "^3.24.0"
+  }
+}
