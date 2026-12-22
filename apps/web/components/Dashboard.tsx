@@ -52,12 +52,20 @@ export default function Dashboard({ vaultParam }: { vaultParam: string | null })
   const [notice, setNotice] = useState<{ text: string; hash?: string | null } | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const [tick, setTick] = useState<TickResponse | null>(null);
+  const [demoToken, setDemoToken] = useState<string | null>(null);
   const [depositAmount, setDepositAmount] = useState("10");
   const [depositAsset, setDepositAsset] = useState<"xlm" | "quote">("quote");
 
   useEffect(() => {
     const saved = localStorage.getItem(ADDRESS_KEY);
     if (saved && isAccountId(saved)) setAddress(saved);
+  }, []);
+
+  // The faucet and "Run keeper now" need the demo token; the server only gives it to this page.
+  useEffect(() => {
+    getJson<{ token: string }>("/api/demo-token")
+      .then((res) => setDemoToken(res.token))
+      .catch(() => setDemoToken(null));
   }, []);
 
   useEffect(() => {
@@ -149,20 +157,23 @@ export default function Dashboard({ vaultParam }: { vaultParam: string | null })
     });
   }
 
+  const demoHeaders: Record<string, string> = demoToken ? { "x-demo-tick-token": demoToken } : {};
+
   async function faucet(asset: "xlm" | "tusdc") {
     await run("Test faucet", async () => {
       if (!address) throw new Error("connect a wallet first");
-      const res = await postJson<{ ok: boolean; hash?: string; message: string }>("/api/faucet", {
-        address,
-        asset,
-      });
+      const res = await postJson<{ ok: boolean; hash?: string; message: string }>(
+        "/api/faucet",
+        { address, asset },
+        demoHeaders,
+      );
       setNotice({ text: res.message, hash: res.hash ?? null });
     });
   }
 
   async function runKeeper() {
     await run("Run keeper", async () => {
-      const res = await postJson<TickResponse>("/api/keeper/tick", {});
+      const res = await postJson<TickResponse>("/api/keeper/tick", {}, demoHeaders);
       setTick(res);
       await loadState();
     });
@@ -475,7 +486,7 @@ export default function Dashboard({ vaultParam }: { vaultParam: string | null })
                     <p className="nb-label text-muted">Test funds · testnet only</p>
                     <p className="mt-1 text-xs leading-relaxed text-muted">
                       TUSDC is a test token with no value. A wallet needs the TUSDC trustline before it can hold
-                      TUSDC. The demo faucet is local-only.
+                      TUSDC. The demo faucet needs the demo token that `npm run demo` creates.
                     </p>
                     <div className="mt-3 flex flex-wrap gap-2">
                       <button

@@ -1,5 +1,6 @@
 import "dotenv/config";
 import { spawn, type ChildProcess } from "node:child_process";
+import { randomBytes } from "node:crypto";
 import { appendFileSync } from "node:fs";
 import { Keypair, rpc } from "@stellar/stellar-sdk";
 import {
@@ -39,6 +40,16 @@ async function ensureKeeperSecret(server: rpc.Server): Promise<void> {
   log("keeper account is not visible yet; the keeper will retry at its first tick");
 }
 
+/** Testnet demo only: the faucet and "Run keeper now" buttons need this token. */
+function ensureDemoToken(): void {
+  const current = process.env.DEMO_TICK_TOKEN;
+  if (current && current.length >= 24) return;
+  const token = randomBytes(24).toString("hex");
+  appendFileSync(repoPath(".env"), `\nDEMO_TICK_TOKEN=${token}\n`);
+  process.env.DEMO_TICK_TOKEN = token;
+  log("DEMO_TICK_TOKEN was missing; generated a demo token and saved it in .env");
+}
+
 async function main(): Promise<void> {
   const deployment = loadDeployment();
   if (!deployment.factory) {
@@ -46,6 +57,7 @@ async function main(): Promise<void> {
   }
   const server = new rpc.Server(deployment.rpcUrl);
   await ensureKeeperSecret(server);
+  ensureDemoToken();
 
   log(`network: ${TESTNET_PASSPHRASE} (testnet only)`);
   log(`factory: ${deployment.factory}`);
