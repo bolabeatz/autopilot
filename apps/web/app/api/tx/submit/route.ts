@@ -1,7 +1,8 @@
 import { z } from "zod";
-import { Transaction, TransactionBuilder, scValToNative } from "@stellar/stellar-sdk";
+import { Transaction, TransactionBuilder, scValToNative, type FeeBumpTransaction } from "@stellar/stellar-sdk";
 import { upsertVault } from "@autopilot/keeper/db";
-import { errorMessage, getDb, getDeployment, getServer, nowSecs } from "@/lib/server";
+import { needsFeeBump, wrapFeeBump } from "@/lib/fee-bump";
+import { deploySecret, errorMessage, getDb, getDeployment, getServer, nowSecs } from "@/lib/server";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -49,7 +50,19 @@ export async function POST(req: Request) {
       return Response.json({ error: "transaction is not signed" }, { status: 400 });
     }
 
-    const sent = await server.sendTransaction(decoded);
+    let submitTx: Transaction | FeeBumpTransaction = decoded;
+    if (needsFeeBump(decoded)) {
+      const sponsorSecret = deploySecret();
+      if (!sponsorSecret) {
+        return Response.json(
+          { error: "the testnet fee sponsor is not set; add DEPLOY_SECRET to .env" },
+          { status: 400 },
+        );
+      }
+      submitTx = wrapFeeBump(decoded, sponsorSecret, passphrase);
+    }
+
+    const sent = await server.sendTransaction(submitTx);
     if (sent.status === "ERROR") {
       return Response.json(
         { hash: sent.hash, status: "FAILED", error: submitErrorText(sent.errorResult) },
