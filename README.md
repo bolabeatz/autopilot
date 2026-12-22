@@ -84,20 +84,28 @@ Testnet pool transactions (init and deposit) are recorded in the shell output of
 
 ## 5. How to run
 
-Requirements: Node `22.12+`, Rust toolchain with the pinned `soroban-sdk = 30.0.0`, Stellar CLI `30.0.1` (only needed to build/deploy contracts). `@stellar/stellar-sdk` is pinned to `17.4.0`.
+Requirements: Node `22.12+`. Rust with `cargo` and the pinned `soroban-sdk = 30.0.0` is needed for `npm test` (the contract tests) and to build the contracts. Stellar CLI `30.0.1` is only needed to build/deploy contracts. Without Rust, run `npx vitest run` for the SDK and keeper tests. `@stellar/stellar-sdk` is pinned to `17.4.0`.
+
+Judge quickstart (the contracts are already deployed on testnet; see §3):
 
 ```bash
 npm install                 # install workspaces (sdk, keeper, web)
 cp .env.example .env        # fill or leave keys empty (testnet keys only)
 
-npm run deploy              # build + deploy factory and TUSDC SAC; writes deployments/testnet.json
-npm run seed                # create/seed the XLM/TUSDC demo pool (idempotent)
-npm run doctor              # health checks; exit 1 on failure
-
 npm run demo                # ONE COMMAND: starts web (http://localhost:3000) + keeper
+npm run doctor              # health checks; exit 1 on failure
 ```
 
 `npm run demo` prints the URL, starts the Next.js app and the keeper loop together, and stops both on Ctrl+C. If `KEEPER_SECRET` is missing, the demo script (testnet only) generates a key, saves it in `.env`, and funds it with Friendbot.
+
+Run `npm run demo` before `npm run doctor` on a fresh clone. `doctor` needs a funded account to simulate from: `KEEPER_SECRET` or `DEPLOY_SECRET` must be set in `.env`. With the empty keys from `.env.example`, `doctor` fails its factory, oracle and keeper checks. After `npm run demo` has created and funded `KEEPER_SECRET`, `doctor` passes. The oracle check can also fail for a short time when the Reflector feed is older than 300 s; rerun `npm run doctor` after the next feed update.
+
+Only after a testnet reset (needs `DEPLOY_SECRET` and `ADMIN_SECRET` in `.env`):
+
+```bash
+npm run deploy              # build + deploy factory and TUSDC SAC; writes deployments/testnet.json
+npm run seed                # create/seed the XLM/TUSDC demo pool (idempotent)
+```
 
 Other commands:
 
@@ -185,13 +193,16 @@ Our responses (details in [`docs/testnet-liquidity.md`](docs/testnet-liquidity.m
 ## 8. Tests
 
 ```bash
-npm test     # cargo test --workspace (contracts) + vitest (sdk + keeper)
-npm run e2e  # full testnet flow: vault, deposit, DCA fill by keeper, cancel,
-             # buy-the-dip fill, limit sell fill, stop-loss fill, withdraw;
-             # appends to docs/evidence.md
+npm test         # cargo test --workspace (contracts) + vitest (sdk + keeper)
+npx vitest run   # SDK + keeper tests only; no Rust needed
+npm run e2e      # full testnet flow: vault, deposit, DCA fill by keeper, cancel,
+                 # buy-the-dip fill, limit sell fill, stop-loss fill, withdraw;
+                 # appends to docs/evidence.md
 npm run build
 npm run typecheck
 ```
+
+`npm test` needs Rust (`cargo`) for the contract tests. Without Rust, run `npx vitest run` to run the 37 SDK and keeper tests.
 
 `scripts/e2e.ts` is the release gate. It creates a fresh testnet owner, mints test TUSDC, creates a vault, deposits, creates a DCA, lets the keeper fill it, cancels, creates a buy-the-dip trigger, lets the keeper fill it, creates a limit sell trigger and lets the keeper fill it, creates a stop-loss trigger and lets the keeper fill it, then withdraws everything and asserts zero balances. Before the XLM buy steps it moves the demo pool 150 bps below the Reflector oracle, and before the XLM sell steps it moves the pool 150 bps above it (same logic as `move-price`). The run therefore does not depend on where the pool price was left. It needs `KEEPER_SECRET`, `ADMIN_SECRET` and `DEPLOY_SECRET` in `.env`.
 
