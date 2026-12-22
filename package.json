@@ -1,0 +1,35 @@
+{
+  "name": "autopilot",
+  "version": "0.1.0",
+  "private": true,
+  "license": "MIT",
+  "engines": {
+    "node": ">=22.12"
+  },
+  "workspaces": [
+    "packages/*",
+    "apps/*"
+  ],
+  "scripts": {
+    "build": "npm run build -w web",
+    "build:contracts": "cd contracts && stellar contract build",
+    "test:contracts": "cd contracts && cargo test --workspace",
+    "test": "npm run test:contracts && vitest run",
+    "typecheck": "tsc -p packages/sdk --noEmit && tsc -p apps/keeper --noEmit && tsc -p apps/web --noEmit",
+    "deploy": "tsx scripts/deploy.ts",
+    "seed": "tsx scripts/seed-pool.ts",
+    "doctor": "tsx scripts/doctor.ts",
+    "keeper": "tsx apps/keeper/src/index.ts",
+    "dev": "npm run dev -w web",
+    "demo": "tsx scripts/demo.ts",
+    "e2e": "tsx scripts/e2e.ts",
+    "move-price": "tsx scripts/move-price.ts"
+  },
+  "devDependencies": {
+    "@types/better-sqlite3": "^7.6.13",
+    "@types/node": "^22.13.0",
+    "tsx": "^4.19.0",
+    "typescript": "^5.7.0",
+    "vitest": "^3.0.0"
+  }
+}
