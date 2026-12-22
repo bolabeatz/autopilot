@@ -36,7 +36,8 @@ keeper (open, untrusted) ──execute(order_id, min_out, swap_chain_xdr)──>
 web app (Next.js) ── reads chain + SQLite cache, builds txs, wallet signs
 ```
 
-- **Chain enforces the rule.** The vault checks every rule at execution time. Any failed check reverts the whole transaction: no partial fill, no partial state.
+- **Chain enforces the rule.** The vault checks every rule at execution time. Any failed check reverts the whole transaction: no partial fill, no partial state. `execute` sets a re-entrancy lock, updates the order before it calls the router, and validates the full swap chain (1–3 hops, token continuity, starts at the order's input token and ends at its output token). A new order cannot raise the factory's slippage cap.
+- **Pinned factory.** The factory constructor pins the vault wasm hash, TUSDC SAC, Aquarius router and Reflector oracle. `create_vault(owner, max_slippage_bps, max_oracle_age_secs)` takes only those three values, so a vault cannot pick another oracle or asset. Limits: slippage 0–200 bps, oracle age 1–300 s.
 - **Open keeper.** `execute` has no auth. A caller can only pass `order_id`, `min_out` and the opaque swap chain. The vault fixes the router, the pair, the recipient (the owner) and the amounts in config and order state.
 - **Slippage guard.** The vault computes an oracle floor: expected output at the Reflector price minus the order's max slippage (default 1%, hard cap 2%). It rejects `min_out` below the floor, then measures the real `token_out` balance increase of the vault and rejects a result below `min_out`.
 - **One pair, one venue, one oracle.** XLM + TUSDC on the Aquarius testnet router; Reflector SEP-40 external feed for the price (TUSDC is treated as pegged to USD). No SDEX on testnet.
@@ -52,14 +53,14 @@ From `deployments/testnet.json` (public addresses only, no secrets):
 
 | Item | Address |
 |---|---|
-| Factory | `CA4J2FFNSMN5K4IZ37TWYKKWU2JYDHEGPWGKD5VGTIDZLCW6OY3UH6XO` |
+| Factory | `CBGZQSAP5OVSBDLPUOHVD3SDBPXTCDCYMEYNC6YTZI5KHPSXYVR335UQ` |
 | Aquarius router | `CBCFTQSPDBAIZ6R6PJQKSQWKNKWH2QIV3I4J72SHWBIK3ADRRAM5A6GD` |
 | Reflector external feed | `CCYOZJCOPG34LLQQ7N24YXBM7LL62R7ONMZ3G6WZAAYPB5OYKOMJRN63` |
 | XLM (native SAC) | `CDLZFC3SYJYDZT7K67VZ75HPJVIEUVNIXF47ZG2FB2RMQQVU2HHGCYSC` |
 | TUSDC (test token) SAC | `CBFJB4R6NY5BUOHNKCFDSDCTH4CZCQNKZPOHZNVINIPSQXBHYFANBHBI` |
 | TUSDC issuer (testnet only) | `GCNG6FRBXZCP6MXAYCJ6BOWHCXPSYCHVRDXEY43LHSANGBV4ZBPXUFBL` |
 | Demo pool (XLM/TUSDC) | `CDJGE5DRAJ74IOKGUWVKUF3LYPBSMX7FAXPAVE3VJOSFSBHOG23LQHWB` |
-| Deployed at ledger | `6368303` |
+| Deployed at ledger | `6383502` |
 
 Explorer links: `https://stellar.expert/explorer/testnet/contract/<address>` and `.../tx/<hash>`.
 
@@ -67,7 +68,7 @@ Explorer links: `https://stellar.expert/explorer/testnet/contract/<address>` and
 
 ## 4. Evidence (real testnet transactions)
 
-Full append-only log with ledger numbers: [`docs/evidence.md`](docs/evidence.md). Sample rows from the current deployment:
+Full append-only log with ledger numbers: [`docs/evidence.md`](docs/evidence.md). Sample rows from the release-gate runs:
 
 | What it proves | Tx hash |
 |---|---|
@@ -107,6 +108,8 @@ npm run deploy              # build + deploy factory and TUSDC SAC; writes deplo
 npm run seed                # create/seed the XLM/TUSDC demo pool (idempotent)
 ```
 
+`npm run deploy` reuses a wasm that is already on-chain. If testnet storage rent makes the wasm upload or factory deployment fee exceed the uint32 fee limit (429.4967295 XLM), the script switches to the Stellar CLI (`stellar`, or the path in `STELLAR_CLI`) for that step. The Stellar CLI wraps the fee in a fee bump. Stellar CLI 30.0.1 must be installed for this path; the script stops with a clear error if it is missing. The script never prints the secret.
+
 Other commands:
 
 ```bash
@@ -131,16 +134,16 @@ Env vars (names only; secrets live in `.env` which is gitignored — never commi
 | `KEEPER_INTERVAL_MS` (default 15000), `KEEPER_DRY_RUN` (0/1) | keeper | no |
 | `DEMO_MAX_ORDER_XLM` (default 20) | keeper, web | no |
 | `DATA_DIR` (default `./data`) | keeper, web | no |
-| `DEMO_TICK_TOKEN` | web keeper tick + faucet on non-local hosts | **yes (demo only)** |
+| `DEMO_TICK_TOKEN` | web faucet and keeper tick (`npm run demo` generates it when empty) | **yes (demo only)** |
 
 ### Web app
 
 - `/` — landing page: what Autopilot does, how it works, order types, the on-chain checks, FAQ and honest limits. Links to `/app`.
 - `/app` — the product dashboard: connect wallet (Varial/Freighter, xBull, Lobstr, Albedo, Hana, Rabet via Stellar Wallets Kit), create vault, deposit/withdraw XLM and TUSDC, create DCA / limit sell / stop-loss / buy-the-dip orders, cancel, pause/resume, recent keeper attempts with tx links, live Reflector price and demo pool price, "Run keeper now".
 - Read-only mode: `/app?vault=<C...>` works with no wallet.
-- Test funds (testnet only, local hosts only): buttons for Friendbot XLM, TUSDC trustline and 500 test TUSDC from the issuer. TUSDC is a test token.
+- Test funds (testnet only): buttons for Friendbot XLM, TUSDC trustline and 500 test TUSDC from the issuer. The faucet needs the demo token (`DEMO_TICK_TOKEN`, generated by `npm run demo`); limits are one mint per address per 10 minutes, 1,000 test TUSDC per address total, and one Friendbot call per address per 60 s. TUSDC is a test token.
 - Loading feedback: a thin ticket-yellow bar at the top for route changes, wallet connect and transactions; skeleton cards for prices, vault and orders while data loads; and route loading screens with a moving ticket runner. All motion turns off with `prefers-reduced-motion`.
-- API: `/api/health`, `/api/state`, `/api/orders`, `/api/quote`, `/api/prices`, `/api/keeper/tick`, `/api/tx/build`, `/api/tx/submit`, `/api/faucet`. Routes that spend testnet funds or run the keeper are local-only, or need the `x-demo-tick-token` header when `DEMO_TICK_TOKEN` is set.
+- API: `/api/health`, `/api/state`, `/api/orders`, `/api/quote`, `/api/prices`, `/api/keeper/tick`, `/api/tx/build`, `/api/tx/submit`, `/api/faucet`, `/api/demo-token`. `/api/faucet` and `/api/keeper/tick` need the `x-demo-tick-token` header that matches `DEMO_TICK_TOKEN` on every host and fail closed when the token is unset. `/api/demo-token` returns the token only to same-origin requests from the dashboard page.
 
 ---
 
@@ -163,7 +166,7 @@ Our responses (details in [`docs/testnet-liquidity.md`](docs/testnet-liquidity.m
 ## 7. What is real, what is test-only, what is not built
 
 **Real on testnet (verified with tx hashes in `docs/evidence.md`):**
-- Vault + factory contracts with unit tests (16 vault + 3 factory cases: auth, validation, timing, triggers, stale/future oracle, slippage floor, router-short revert, pause, cancel, double-execute, insufficient balance, buy-the-dip math).
+- Vault + factory contracts with unit tests (18 vault + 4 factory cases: auth, validation, timing, triggers, stale/future oracle, slippage floor, vault slippage cap, swap-chain validation, re-entrancy lock, router-short revert, pause, cancel, double-execute, insufficient balance, buy-the-dip math, factory pinned config and limits).
 - Keeper loop with SQLite cache: executes due DCA and triggered orders without manual calls, waits on stale oracle/off-market quote, backs off, never logs secrets.
 - SDK (typed contract calls, Aquarius quote client, Reflector read/normalize, floor math, event decode) with vitest tests (37 total with keeper).
 - Web app with wallet connect, vault creation, deposit/withdraw, order creation/cancel, pause, attempts table, read-only mode.
@@ -172,7 +175,7 @@ Our responses (details in [`docs/testnet-liquidity.md`](docs/testnet-liquidity.m
 **Test-only:**
 - TUSDC: our test token (7 decimals, issuer in `deployments/testnet.json`). It has no value and is not USDC.
 - Everything is on Stellar testnet. No mainnet deployment, no real funds.
-- The web demo faucet mints test TUSDC and calls Friendbot. Local hosts only (or token-gated). It is not part of the product.
+- The web demo faucet mints test TUSDC and calls Friendbot. It needs the demo token and has per-address limits. It is not part of the product.
 
 **Not built (stretch, after the MVP):**
 - Passkey smart account (Smart Account Kit / OpenZeppelin).

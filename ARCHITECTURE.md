@@ -392,7 +392,7 @@ No background event indexer in the MVP. Do not use RPC `queryEvents` in the crit
 | GET | `/api/state?owner=<G...>` | Returns the owner's vault, balances, orders and last 20 attempts. |
 | GET | `/api/orders?vault=<C...>` | Orders for a vault, refreshed from chain. |
 | GET | `/api/quote?token_in=&token_out=&amount=` | Debug: Reflector price + Aquarius quote + computed floor. |
-| POST | `/api/keeper/tick` | Runs one keeper cycle now. Local demo only: host must be `localhost` or set `DEMO_TICK_TOKEN`. |
+| POST | `/api/keeper/tick` | Runs one keeper cycle now. Needs `x-demo-tick-token` matching `DEMO_TICK_TOKEN`; the dashboard gets it from same-origin `/api/demo-token`. Fails closed when the token is unset. |
 | GET | `/api/prices` | Current oracle price + demo pool mid price. |
 
 Keep API handlers thin: parse with zod, call SDK/keeper functions, return JSON. No business logic in route files.
@@ -536,7 +536,7 @@ No secrets in this file. Keys for deploy live only in `.env`.
 | `KEEPER_DRY_RUN` | keeper | no | `0` |
 | `DEMO_MAX_ORDER_XLM` | keeper, web | no | `20` |
 | `DATA_DIR` | keeper, web | no | `./data` |
-| `DEMO_TICK_TOKEN` | web | **yes (demo only)** | unset |
+| `DEMO_TICK_TOKEN` | web | **yes (demo only)** | generated into `.env` by `npm run demo` |
 | `SOROSWAP_API_KEY` | sdk (stretch) | **yes** | unset |
 
 `scripts/demo` generates missing testnet keys and funds them through Friendbot. That is allowed on testnet only.
