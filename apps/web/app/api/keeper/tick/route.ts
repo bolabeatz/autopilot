@@ -13,11 +13,14 @@ import {
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
-/** Run one keeper cycle now. Local demo only: localhost or a matching `x-demo-tick-token` header. */
+/** Run one keeper cycle now. Local demo only: needs the matching `x-demo-tick-token` header. */
 export async function POST(req: Request) {
   if (!isDemoRequest(req)) {
     return Response.json(
-      { error: "keeper tick is local-only. Use localhost or set DEMO_TICK_TOKEN and send x-demo-tick-token." },
+      {
+        error:
+          "keeper tick needs the demo token. Run `npm run demo` (it sets DEMO_TICK_TOKEN) or set DEMO_TICK_TOKEN and send x-demo-tick-token.",
+      },
       { status: 403 },
     );
   }

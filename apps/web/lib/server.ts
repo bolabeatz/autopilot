@@ -1,3 +1,4 @@
+import { timingSafeEqual } from "node:crypto";
 import { config as loadDotenv } from "dotenv";
 import { resolve } from "node:path";
 import { Keypair, rpc } from "@stellar/stellar-sdk";
@@ -94,18 +95,37 @@ export function getChain(deployment: Deployment): ChainCtx {
   };
 }
 
+/** Demo token for the local faucet and keeper routes. `npm run demo` generates it into `.env`. */
+export function demoToken(): string | null {
+  const value = process.env.DEMO_TICK_TOKEN;
+  return value && value.length >= 24 ? value : null;
+}
+
 /**
- * Demo-only guard for routes that spend testnet funds or run the keeper:
- * allow localhost, or any host that sends the matching `x-demo-tick-token` header.
+ * Demo-only guard for routes that spend testnet funds or run the keeper.
+ * Requires `x-demo-tick-token` to match DEMO_TICK_TOKEN and fails closed when the
+ * token is not set. The Host header is never trusted. A browser call with a
+ * different Origin is rejected (cross-site request).
  */
 export function isDemoRequest(req: Request): boolean {
-  const host = (req.headers.get("host") ?? "").toLowerCase();
-  if (host.startsWith("localhost") || host.startsWith("127.0.0.1") || host.startsWith("[::1]")) {
-    return true;
-  }
-  const token = process.env.DEMO_TICK_TOKEN;
+  const token = demoToken();
+  if (!token) return false;
   const given = req.headers.get("x-demo-tick-token");
-  return Boolean(token && given && token === given);
+  if (!given) return false;
+  const a = Buffer.from(given);
+  const b = Buffer.from(token);
+  if (a.length !== b.length || !timingSafeEqual(a, b)) return false;
+  const origin = req.headers.get("origin");
+  if (origin) {
+    try {
+      if (new URL(origin).host.toLowerCase() !== (req.headers.get("host") ?? "").toLowerCase()) {
+        return false;
+      }
+    } catch {
+      return false;
+    }
+  }
+  return true;
 }
 
 export function errorMessage(err: unknown, max = 200): string {
