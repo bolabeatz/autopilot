@@ -174,6 +174,7 @@ impl MockRouter {
         env.storage().instance().get(&RouterKey::LastSwap)
     }
 
+
     pub fn swap_chained(
         env: Env,
         user: Address,
@@ -193,6 +194,7 @@ impl MockRouter {
 
         // 1. Pull token_in from user (the vault) to the router.
         TokenClient::new(&env, &token_in).transfer(&user, &me, &(in_amount as i128));
+
         // 2. Pay token_out from the router to user.
         TokenClient::new(&env, &token_out).transfer(&me, &user, &payout);
 
@@ -914,6 +916,118 @@ fn execute_rejects_when_paused_and_after_cancel() {
     f.env.mock_auths(&[]);
     let result = vault.try_execute(&order_id, &9_900_000, &chain);
     assert_eq!(result, Err(Ok(Error::OrderNotActive)));
+    assert_eq!(router.swap_count(), 0);
+}
+
+/// The swap chain must start with the order input token, link hop by hop, end
+/// with the order output token and stay short.
+#[test]
+fn execute_rejects_bad_swap_chains() {
+    let f = setup();
+    let vault = VaultClient::new(&f.env, &f.vault_id);
+    let router = MockRouterClient::new(&f.env, &f.router_id);
+
+    let order_id = create_dca(
+        &f,
+        &f.xlm,
+        &f.quote,
+        10 * XLM,
+        30 * XLM,
+        60,
+        DEFAULT_SLIPPAGE_BPS,
+    );
+    router.set_payout(&9_950_000);
+    f.env.ledger().set_timestamp(NOW + 60);
+    f.env.mock_auths(&[]);
+
+    // Wrong first token: the chain starts with quote although the order sells XLM.
+    let hop1: (Vec<Address>, BytesN<32>, Address) = (
+        vec![&f.env, f.quote.clone(), f.xlm.clone()],
+        BytesN::from_array(&f.env, &[1u8; 32]),
+        f.xlm.clone(),
+    );
+    let hop2: (Vec<Address>, BytesN<32>, Address) = (
+        vec![&f.env, f.xlm.clone(), f.quote.clone()],
+        BytesN::from_array(&f.env, &[2u8; 32]),
+        f.quote.clone(),
+    );
+    let wrong_first: Vec<(Vec<Address>, BytesN<32>, Address)> = vec![&f.env, hop1, hop2];
+    let result = vault.try_execute(&order_id, &9_900_000, &wrong_first.to_xdr(&f.env));
+    assert_eq!(result, Err(Ok(Error::InvalidSwapChain)));
+
+    // Wrong final token.
+    let wrong_last = chain_xdr(&f.env, &f.quote, &f.xlm);
+    let result = vault.try_execute(&order_id, &9_900_000, &wrong_last);
+    assert_eq!(result, Err(Ok(Error::InvalidSwapChain)));
+
+    // More than MAX_SWAP_HOPS hops, even when the chain links correctly.
+    let mut hops: Vec<(Vec<Address>, BytesN<32>, Address)> = Vec::new(&f.env);
+    for i in 0..5u8 {
+        let (tin, tout) = if i % 2 == 0 {
+            (f.xlm.clone(), f.quote.clone())
+        } else {
+            (f.quote.clone(), f.xlm.clone())
+        };
+        hops.push_back((
+            vec![&f.env, tin, tout.clone()],
+            BytesN::from_array(&f.env, &[i; 32]),
+            tout,
+        ));
+    }
+    let result = vault.try_execute(&order_id, &9_900_000, &hops.to_xdr(&f.env));
+    assert_eq!(result, Err(Ok(Error::InvalidSwapChain)));
+
+    // A hop whose pool does not contain both the input and the output token.
+    let bad_hop: (Vec<Address>, BytesN<32>, Address) = (
+        vec![&f.env, f.xlm.clone(), f.xlm.clone()],
+        BytesN::from_array(&f.env, &[9u8; 32]),
+        f.quote.clone(),
+    );
+    let result = vault.try_execute(&order_id, &9_900_000, &vec![&f.env, bad_hop].to_xdr(&f.env));
+    assert_eq!(result, Err(Ok(Error::InvalidSwapChain)));
+
+    assert_eq!(router.swap_count(), 0);
+    assert_eq!(vault.get_order(&order_id).status, Status::Active);
+}
+
+/// Lowering the vault cap with set_max_slippage also limits orders that were
+/// created earlier with a higher per-order slippage.
+#[test]
+fn execute_uses_lower_vault_slippage_cap_for_existing_orders() {
+    let f = setup();
+    let vault = VaultClient::new(&f.env, &f.vault_id);
+    let router = MockRouterClient::new(&f.env, &f.router_id);
+
+    // Order allows the hard cap 200 bps.
+    let order_id = create_dca(
+        &f,
+        &f.xlm,
+        &f.quote,
+        10 * XLM,
+        30 * XLM,
+        60,
+        MAX_SLIPPAGE_BPS,
+    );
+    // Owner lowers the vault cap to 50 bps.
+    expect_owner_call(
+        &f.env,
+        &f.owner,
+        &f.vault_id,
+        "set_max_slippage",
+        (50u32,).into_val(&f.env),
+    );
+    vault.set_max_slippage(&50);
+
+    // Expected 1.0 TUSDC. The 50 bps floor is 9_950_000; the 200 bps floor was
+    // 9_800_000. The router pays 9_920_000: enough for the old order value,
+    // not enough for the new vault cap.
+    router.set_payout(&9_920_000);
+    f.env.ledger().set_timestamp(NOW + 60);
+    let chain = chain_xdr(&f.env, &f.xlm, &f.quote);
+
+    f.env.mock_auths(&[]);
+    let result = vault.try_execute(&order_id, &9_920_000, &chain);
+    assert_eq!(result, Err(Ok(Error::SlippageTooHigh)));
     assert_eq!(router.swap_count(), 0);
 }
 

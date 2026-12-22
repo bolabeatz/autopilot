@@ -22,4 +22,5 @@ pub enum Error {
     InvalidSlippage = 16,
     OrderExhausted = 17,
     InvalidSwapChain = 18,
+    Reentrancy = 19,
 }

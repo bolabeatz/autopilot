@@ -87,7 +87,7 @@ impl Vault {
         if max_slippage_bps > MAX_SLIPPAGE_BPS {
             return Err(Error::InvalidSlippage);
         }
-        if max_oracle_age_secs == 0 {
+        if max_oracle_age_secs == 0 || max_oracle_age_secs > MAX_ORACLE_AGE_SECS {
             return Err(Error::InvalidAmount);
         }
         let config = Config {
@@ -316,6 +316,18 @@ impl Vault {
         if config.paused {
             return Err(Error::Paused);
         }
+        // Re-entrancy guard: an in-flight execute must not be entered again from
+        // a token or pool callback. A failed call reverts this flag with the rest
+        // of the transaction state.
+        if env
+            .storage()
+            .instance()
+            .get::<DataKey, bool>(&DataKey::Locked)
+            .unwrap_or(false)
+        {
+            return Err(Error::Reentrancy);
+        }
+        env.storage().instance().set(&DataKey::Locked, &true);
         let mut order = Self::load_order(&env, order_id)?;
         if order.status != Status::Active {
             return Err(Error::OrderNotActive);
@@ -353,8 +365,14 @@ impl Vault {
             }
         }
 
-        // Slippage floor check.
-        let floor = math::oracle_floor(order.amount_in, price7, sell_xlm, order.max_slippage_bps)?;
+        // Slippage floor check. The vault cap also limits orders created before a
+        // lower cap was set with set_max_slippage.
+        let slippage_bps = if order.max_slippage_bps < config.max_slippage_bps {
+            order.max_slippage_bps
+        } else {
+            config.max_slippage_bps
+        };
+        let floor = math::oracle_floor(order.amount_in, price7, sell_xlm, slippage_bps)?;
         if min_out <= 0 {
             return Err(Error::InvalidAmount);
         }
@@ -369,17 +387,39 @@ impl Vault {
             return Err(Error::InsufficientBalance);
         }
 
-        // Decode the Aquarius swap chain (spike S1/S4) and check the final token.
+        // Decode the Aquarius swap chain (spike S1/S4) and check every hop: the
+        // chain must start with order.token_in, link hop by hop, end with
+        // order.token_out and stay short.
         let chain: Vec<(Vec<Address>, BytesN<32>, Address)> =
             FromXdr::from_xdr(&env, &swap_chain_xdr).map_err(|_| Error::InvalidSwapChain)?;
-        let last_hop = chain.last().ok_or(Error::InvalidSwapChain)?;
-        if last_hop.2 != order.token_out {
-            return Err(Error::InvalidSwapChain);
-        }
+        Self::validate_swap_chain(&chain, &order.token_in, &order.token_out)?;
 
         // Read balances before the router call and before the auth entry.
         let token_out_client = TokenClient::new(&env, &order.token_out);
         let balance_before = token_out_client.balance(&me);
+
+        // Effects first: update and save the order before the external call. If
+        // the router call or the received check fails, the whole transaction
+        // reverts, including this state update.
+        match order.kind {
+            Kind::Dca => {
+                order.remaining_in = order
+                    .remaining_in
+                    .checked_sub(order.amount_in)
+                    .ok_or(Error::MathOverflow)?;
+                order.next_run_at = order
+                    .next_run_at
+                    .checked_add(order.interval_secs)
+                    .ok_or(Error::MathOverflow)?;
+                if order.remaining_in < order.amount_in {
+                    order.status = Status::Completed;
+                }
+            }
+            Kind::Trigger => {
+                order.status = Status::Completed;
+            }
+        }
+        Self::save_order(&env, &order);
 
         // Aquarius router auth step (spike S1). The router calls
         // `token_in.transfer(vault, router, amount_in)` deeper in the call stack,
@@ -426,26 +466,7 @@ impl Vault {
             return Err(Error::RouterResultBelowMin);
         }
 
-        // Update the order only after the swap checks pass.
-        match order.kind {
-            Kind::Dca => {
-                order.remaining_in = order
-                    .remaining_in
-                    .checked_sub(order.amount_in)
-                    .ok_or(Error::MathOverflow)?;
-                order.next_run_at = order
-                    .next_run_at
-                    .checked_add(order.interval_secs)
-                    .ok_or(Error::MathOverflow)?;
-                if order.remaining_in < order.amount_in {
-                    order.status = Status::Completed;
-                }
-            }
-            Kind::Trigger => {
-                order.status = Status::Completed;
-            }
-        }
-        Self::save_order(&env, &order);
+        env.storage().instance().set(&DataKey::Locked, &false);
         Self::bump_all(&env);
 
         OrderExecuted {
@@ -562,6 +583,45 @@ impl Vault {
         env.storage()
             .instance()
             .extend_ttl(TTL_THRESHOLD_LEDGERS, TTL_EXTEND_TO_LEDGERS);
+    }
+
+    /// Check an Aquarius swap chain without trusting the caller: at most
+    /// MAX_SWAP_HOPS hops, each hop is a two-token pool that contains the
+    /// incoming token and the hop output token, hops link in order, the chain
+    /// starts with `token_in` and ends with `token_out`.
+    fn validate_swap_chain(
+        chain: &Vec<(Vec<Address>, BytesN<32>, Address)>,
+        token_in: &Address,
+        token_out: &Address,
+    ) -> Result<(), Error> {
+        if chain.is_empty() || chain.len() > MAX_SWAP_HOPS {
+            return Err(Error::InvalidSwapChain);
+        }
+        let mut current = token_in.clone();
+        for hop in chain.iter() {
+            let (tokens, _pool_index, hop_out) = hop;
+            if tokens.len() != 2 || current == hop_out {
+                return Err(Error::InvalidSwapChain);
+            }
+            let mut has_current = false;
+            let mut has_out = false;
+            for token in tokens.iter() {
+                if token == current {
+                    has_current = true;
+                }
+                if token == hop_out {
+                    has_out = true;
+                }
+            }
+            if !has_current || !has_out {
+                return Err(Error::InvalidSwapChain);
+            }
+            current = hop_out;
+        }
+        if &current != token_out {
+            return Err(Error::InvalidSwapChain);
+        }
+        Ok(())
     }
 
     fn check_pair(config: &Config, token_in: &Address, token_out: &Address) -> Result<bool, Error> {
