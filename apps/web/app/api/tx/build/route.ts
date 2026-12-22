@@ -110,9 +110,6 @@ export async function POST(req: Request) {
     switch (input.action) {
       case "create_vault": {
         tx = await createVault(server, passphrase, input.source, deployment.factory, input.source, {
-          quoteAsset: quoteSac,
-          router: deployment.router,
-          oracle: deployment.oracle,
           maxSlippageBps: input.maxSlippageBps,
           maxOracleAgeSecs: 300,
         });

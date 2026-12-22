@@ -196,9 +196,6 @@ async function main(): Promise<void> {
   // 2. Create a vault from the factory.
   const vaultRes = await (async () => {
     const tx = await createVault(server, NETWORK_PASSPHRASE, owner.publicKey(), deployment.factory, owner.publicKey(), {
-      quoteAsset: deployment.quoteAsset.sac,
-      router: deployment.router,
-      oracle: deployment.oracle,
       maxSlippageBps: 200,
       maxOracleAgeSecs: 300,
     });
