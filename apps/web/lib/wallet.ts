@@ -36,17 +36,37 @@ async function loadKit() {
   return { StellarWalletsKit, network: Networks.TESTNET };
 }
 
+/** Fail closed when a wallet that reports its network is not on Test Net. */
+async function assertTestnet(kit: typeof import("@creit.tech/stellar-wallets-kit/sdk").StellarWalletsKit, network: string) {
+  try {
+    const current = await kit.getNetwork?.();
+    if (current?.networkPassphrase && current.networkPassphrase !== network) {
+      throw new Error("Your wallet is on Main Net. Open the wallet, switch to Test Net, then try again.");
+    }
+  } catch (err) {
+    if (err instanceof Error && err.message.includes("Test Net")) throw err;
+    // A wallet that cannot report its network still signs with the testnet passphrase.
+  }
+}
+
 /** Open the wallet picker on testnet. */
 export async function connectWallet(): Promise<string> {
-  const { StellarWalletsKit } = await loadKit();
+  const { StellarWalletsKit, network } = await loadKit();
   const { address } = await StellarWalletsKit.authModal();
   if (!address) throw new Error("wallet returned no address");
+  try {
+    await assertTestnet(StellarWalletsKit, network);
+  } catch (err) {
+    await StellarWalletsKit.disconnect().catch(() => {});
+    throw err;
+  }
   return address;
 }
 
 /** Ask the wallet to sign a prepared testnet transaction XDR. */
 export async function signWithWallet(xdr: string, address: string): Promise<string> {
   const { StellarWalletsKit, network } = await loadKit();
+  await assertTestnet(StellarWalletsKit, network);
   const { signedTxXdr } = await StellarWalletsKit.signTransaction(xdr, {
     networkPassphrase: network,
     address,
