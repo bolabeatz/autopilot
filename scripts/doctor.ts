@@ -1,4 +1,5 @@
 import "dotenv/config";
+import { readFileSync } from "node:fs";
 import { Horizon, Keypair, rpc } from "@stellar/stellar-sdk";
 import {
   DEFAULT_HORIZON_URL,
@@ -7,6 +8,7 @@ import {
   isOracleFresh,
   loadDeployment,
   readOraclePrice,
+  repoPath,
   simulateView,
   TESTNET_PASSPHRASE,
   type Deployment,
@@ -48,6 +50,32 @@ async function main(): Promise<void> {
   if (!deployment) {
     printChecks(checks);
     process.exit(1);
+  }
+
+  // 1b. deployedAtLedger matches the factory deploy tx ledger in docs/evidence.md.
+  try {
+    const evidence = readFileSync(repoPath("docs/evidence.md"), "utf8");
+    const rows = evidence
+      .split("\n")
+      .filter((line) => line.startsWith("|"))
+      .map((line) => line.split("|").map((cell) => cell.trim()))
+      .filter((cells) => cells.length >= 5);
+    const row = rows.find((cells) => cells[4].includes(deployment!.factory) && /deployed/i.test(cells[4]));
+    if (!row) {
+      add("factory deploy ledger", false, `no factory deploy row for ${deployment.factory} in docs/evidence.md`);
+    } else {
+      const evidenceLedger = Number(row[2]);
+      const ok = Number.isInteger(evidenceLedger) && evidenceLedger === deployment.deployedAtLedger;
+      add(
+        "factory deploy ledger",
+        ok,
+        ok
+          ? `deployedAtLedger ${deployment.deployedAtLedger} matches docs/evidence.md`
+          : `deployments/testnet.json has ${deployment.deployedAtLedger}, docs/evidence.md row has ${row[2]}`,
+      );
+    }
+  } catch (err) {
+    add("factory deploy ledger", false, err instanceof Error ? err.message.slice(0, 100) : "cannot read docs/evidence.md");
   }
 
   const server = new rpc.Server(process.env.RPC_URL ?? deployment.rpcUrl ?? DEFAULT_RPC_URL);

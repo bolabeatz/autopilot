@@ -119,6 +119,21 @@ async function send(
   };
 }
 
+/** Ledger of the factory deploy tx: read the contract instance entry it created. */
+async function contractInstanceLedger(server: rpc.Server, contractId: string): Promise<number> {
+  for (let attempt = 0; attempt < 10; attempt += 1) {
+    try {
+      const data = await server.getContractData(contractId, xdr.ScVal.scvLedgerKeyContractInstance());
+      const ledger = Number(data.lastModifiedLedgerSeq ?? 0);
+      if (ledger > 0) return ledger;
+    } catch {
+      // The new contract instance may not be visible yet.
+    }
+    await new Promise((r) => setTimeout(r, 1000));
+  }
+  throw new Error(`cannot read the creation ledger of factory ${contractId}`);
+}
+
 async function main(): Promise<void> {
   const server = new rpc.Server(RPC_URL);
   const deployer = ensureSecret("DEPLOY_SECRET");
@@ -225,11 +240,13 @@ async function main(): Promise<void> {
     .build();
   let factory = "";
   let factoryTxHash: string | undefined;
+  let factoryLedger = 0;
   try {
     const preparedCreate = await server.prepareTransaction(createTx);
     const created = await send(server, preparedCreate as Transaction, deployer);
     factory = String(created.returnValue ?? "");
     factoryTxHash = created.hash;
+    factoryLedger = created.ledger;
     if (!factory.startsWith("C")) throw new Error("factory address not returned by createCustomContract");
   } catch (err) {
     if (!isFeeOverflow(err)) throw err;
@@ -259,10 +276,22 @@ async function main(): Promise<void> {
     const match = output.match(/\bC[A-Z2-7]{55}\b/);
     if (!match) throw new Error("Stellar CLI deploy did not return a factory address");
     factory = match[0];
+    const hashMatch = output.match(/\b[0-9a-f]{64}\b/);
+    if (hashMatch) {
+      const final = await server.pollTransaction(hashMatch[0], { attempts: 30 });
+      if (final.status !== "SUCCESS") {
+        throw new Error(`factory deploy tx ${hashMatch[0]} has status ${final.status}`);
+      }
+      factoryTxHash = hashMatch[0];
+      factoryLedger = "ledger" in final ? Number(final.ledger) : 0;
+    }
   }
   log(`factory deployed: ${factory}${factoryTxHash ? ` (${factoryTxHash})` : " (Stellar CLI fee bump)"}`,);
 
-  const latest = await server.getLatestLedger();
+  // Record the factory deploy tx ledger, not the latest ledger at write time.
+  if (factoryLedger <= 0) {
+    factoryLedger = await contractInstanceLedger(server, factory);
+  }
   const deployment: Deployment = {
     network: "testnet",
     networkPassphrase: NETWORK_PASSPHRASE,
@@ -275,7 +304,7 @@ async function main(): Promise<void> {
     quoteAsset,
     demoPool: existing?.demoPool ?? "",
     seed: existing?.seed ?? { xlm: "50000", quote: "5000", price: "0.10" },
-    deployedAtLedger: Number(latest.sequence),
+    deployedAtLedger: factoryLedger,
     notes: "TUSDC is a test token with no value. Testnet only.",
   };
   writeFileSync(DEPLOYMENT_PATH, `${JSON.stringify(deployment, null, 2)}\n`);
