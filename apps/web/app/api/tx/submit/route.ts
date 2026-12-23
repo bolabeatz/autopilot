@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { Transaction, TransactionBuilder, scValToNative, type FeeBumpTransaction } from "@stellar/stellar-sdk";
-import { upsertVault } from "@autopilot/keeper/db";
-import { needsFeeBump, wrapFeeBump } from "@/lib/fee-bump";
+import { getVaultByContractId, upsertVault } from "@autopilot/keeper/db";
+import { checkFeeBumpPolicy, needsFeeBump, wrapFeeBump } from "@/lib/fee-bump";
 import { deploySecret, errorMessage, getDb, getDeployment, getServer, nowSecs } from "@/lib/server";
 
 export const runtime = "nodejs";
@@ -52,6 +52,13 @@ export async function POST(req: Request) {
 
     let submitTx: Transaction | FeeBumpTransaction = decoded;
     if (needsFeeBump(decoded)) {
+      const allowed = checkFeeBumpPolicy(decoded, {
+        factory: deployment.factory,
+        vaultOwner: (contractId) => getVaultByContractId(getDb(), contractId)?.owner ?? null,
+      });
+      if (!allowed.ok) {
+        return Response.json({ error: `fee bump rejected: ${allowed.reason}` }, { status: 400 });
+      }
       const sponsorSecret = deploySecret();
       if (!sponsorSecret) {
         return Response.json(
