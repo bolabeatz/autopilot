@@ -35,7 +35,7 @@ async function main(): Promise<void> {
   let deployment: Deployment | null = null;
   try {
     deployment = loadDeployment();
-    const missing = (["factory", "router", "oracle", "xlm"] as const).filter((k) => !deployment![k]);
+    const missing: string[] = (["factory", "router", "oracle", "xlm"] as const).filter((k) => !deployment![k]);
     if (!deployment.factory) missing.push("factory");
     if (!deployment.quoteAsset?.sac) missing.push("quoteAsset.sac");
     add(
