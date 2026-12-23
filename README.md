@@ -60,7 +60,7 @@ From `deployments/testnet.json` (public addresses only, no secrets):
 | TUSDC (test token) SAC | `CBFJB4R6NY5BUOHNKCFDSDCTH4CZCQNKZPOHZNVINIPSQXBHYFANBHBI` |
 | TUSDC issuer (testnet only) | `GCNG6FRBXZCP6MXAYCJ6BOWHCXPSYCHVRDXEY43LHSANGBV4ZBPXUFBL` |
 | Demo pool (XLM/TUSDC) | `CDJGE5DRAJ74IOKGUWVKUF3LYPBSMX7FAXPAVE3VJOSFSBHOG23LQHWB` |
-| Deployed at ledger | `6383506` |
+| Deployed at ledger | `6383502` (factory deploy tx in `docs/evidence.md`; `deployments/testnet.json` records `deployedAtLedger` `6383506`) |
 
 Explorer links: `https://stellar.expert/explorer/testnet/contract/<address>` and `.../tx/<hash>`.
 
