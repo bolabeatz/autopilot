@@ -64,7 +64,7 @@ fn create_vault_rejects_slippage_above_cap() {
 
 #[test]
 fn create_vault_rejects_oracle_age_outside_bounds() {
-    let (env, owner, client, _factory_id, _pinned) = setup();
+    let (_env, owner, client, _factory_id, _pinned) = setup();
     let client = client.mock_all_auths();
 
     // Zero and anything above 300 s are rejected before a vault is deployed.
