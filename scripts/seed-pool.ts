@@ -212,10 +212,12 @@ async function swap(
     await new Promise((r) => setTimeout(r, 5000));
   }
   if (!quote) throw new Error(`Aquarius quote failed after retries: ${lastError}`);
+  const swapChainXdr = quote.swap_chain_xdr;
+  if (!swapChainXdr) throw new Error(`Aquarius quote failed after retries: ${lastError}`);
   const outMin = BigInt(quote.amount_with_fee ?? "0");
   const tx = await buildInvoke(server, TESTNET_PASSPHRASE, user.publicKey(), router, "swap_chained", [
     addr(user.publicKey()),
-    xdr.ScVal.fromXDR(quote.swap_chain_xdr, "base64"),
+    xdr.ScVal.fromXDR(swapChainXdr, "base64"),
     addr(tokenIn),
     u128(amountIn),
     u128(outMin),
