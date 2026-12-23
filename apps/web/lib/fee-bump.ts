@@ -1,4 +1,5 @@
 import {
+  Address,
   BASE_FEE,
   Keypair,
   SorobanDataBuilder,
@@ -10,6 +11,88 @@ import {
 import { assembleTransaction } from "@stellar/stellar-sdk/rpc";
 
 const UINT32_MAX = 4294967295n;
+
+/** Fixed cap for the testnet fee sponsor: 30,000 XLM in stroops. */
+export const FEE_BUMP_MAX_OUTER_FEE_STROOPS = 300_000_000_000n;
+
+/** Contract calls the web app builds for wallet-signed user actions. */
+const FACTORY_METHODS = new Set(["create_vault"]);
+const VAULT_METHODS = new Set([
+  "deposit",
+  "withdraw",
+  "create_dca",
+  "create_trigger",
+  "cancel_order",
+  "set_paused",
+]);
+
+export interface FeeBumpPolicy {
+  factory: string;
+  /** Return the cached owner of a vault contract, or null when it is not a known vault. */
+  vaultOwner: (contractId: string) => string | null;
+}
+
+export type FeeBumpPolicyResult =
+  | { ok: true; outerFeeStroops: bigint }
+  | { ok: false; reason: string };
+
+function resourceFeeOf(tx: Transaction): bigint {
+  const env = tx.toEnvelope();
+  if (env.type !== "envelopeTypeTx") return 0n;
+  const ext = env.v1.tx.ext;
+  if (ext.type !== "sorobanData") return 0n;
+  return BigInt(ext.sorobanData.resourceFee.toString());
+}
+
+/** Total fee the sponsor pays for wrapping this inner transaction. */
+export function feeBumpOuterFee(tx: Transaction): bigint {
+  return resourceFeeOf(tx) + BigInt(BASE_FEE) * BigInt(tx.operations.length + 1);
+}
+
+/**
+ * Decide if DEPLOY_SECRET may pay the fee for this wallet-signed inner transaction.
+ * Allow only the single contract calls that /api/tx/build builds for the app, from
+ * the owner of a known vault (or factory.create_vault), with an outer fee under the cap.
+ */
+export function checkFeeBumpPolicy(tx: Transaction, policy: FeeBumpPolicy): FeeBumpPolicyResult {
+  if (tx.operations.length !== 1) {
+    return { ok: false, reason: "the fee sponsor allows exactly one operation" };
+  }
+  const op = tx.operations[0];
+  if (op.type !== "invokeHostFunction") {
+    return { ok: false, reason: "the fee sponsor allows only contract calls" };
+  }
+  const func = op.func;
+  if (!func || func.type !== "hostFunctionTypeInvokeContract") {
+    return { ok: false, reason: "the fee sponsor allows only contract calls" };
+  }
+  const invoke = func.invokeContract;
+  if (invoke.contractAddress.type !== "scAddressTypeContract") {
+    return { ok: false, reason: "the fee sponsor allows only contract calls" };
+  }
+  const contractId = Address.fromScAddress(invoke.contractAddress).toString();
+  const method = Buffer.from(invoke.functionName.bytes).toString("utf8");
+
+  if (contractId === policy.factory) {
+    if (!FACTORY_METHODS.has(method)) {
+      return { ok: false, reason: "this factory call is not covered by the fee sponsor" };
+    }
+  } else {
+    if (!VAULT_METHODS.has(method)) {
+      return { ok: false, reason: "this contract call is not covered by the fee sponsor" };
+    }
+    const owner = policy.vaultOwner(contractId);
+    if (!owner || owner !== tx.source) {
+      return { ok: false, reason: "only the vault owner can use the fee sponsor for this vault" };
+    }
+  }
+
+  const outerFeeStroops = feeBumpOuterFee(tx);
+  if (outerFeeStroops > FEE_BUMP_MAX_OUTER_FEE_STROOPS) {
+    return { ok: false, reason: "the fee is above the testnet sponsor cap" };
+  }
+  return { ok: true, outerFeeStroops };
+}
 
 /** True when the SDK refuses a fee because the testnet rent spike pushes it past uint32. */
 export function isFeeOverflow(err: unknown): boolean {
@@ -74,6 +157,9 @@ export async function prepareFeeBumpInner(server: rpc.Server, tx: Transaction): 
  * Only the server adds the outer envelope; client-supplied fee-bump XDR is still rejected.
  */
 export function wrapFeeBump(inner: Transaction, sponsorSecret: string, passphrase: string) {
+  if (feeBumpOuterFee(inner) > FEE_BUMP_MAX_OUTER_FEE_STROOPS) {
+    throw new Error("the fee is above the testnet sponsor cap");
+  }
   const sponsor = Keypair.fromSecret(sponsorSecret);
   const feeBump = TransactionBuilder.buildFeeBumpTransaction(
     sponsor.publicKey(),
@@ -87,11 +173,7 @@ export function wrapFeeBump(inner: Transaction, sponsorSecret: string, passphras
 
 /** True when a signed inner transaction needs the testnet sponsor to pay its resource fee. */
 export function needsFeeBump(tx: Transaction): boolean {
-  const env = tx.toEnvelope();
-  if (env.type !== "envelopeTypeTx") return false;
-  const ext = env.v1.tx.ext;
-  if (ext.type !== "sorobanData") return false;
-  const resourceFee = BigInt(ext.sorobanData.resourceFee.toString());
+  const resourceFee = resourceFeeOf(tx);
   return resourceFee > 0n && BigInt(tx.fee) < resourceFee + BigInt(BASE_FEE);
 }
 
