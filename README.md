@@ -60,7 +60,7 @@ From `deployments/testnet.json` (public addresses only, no secrets):
 | TUSDC (test token) SAC | `CBFJB4R6NY5BUOHNKCFDSDCTH4CZCQNKZPOHZNVINIPSQXBHYFANBHBI` |
 | TUSDC issuer (testnet only) | `GCNG6FRBXZCP6MXAYCJ6BOWHCXPSYCHVRDXEY43LHSANGBV4ZBPXUFBL` |
 | Demo pool (XLM/TUSDC) | `CDJGE5DRAJ74IOKGUWVKUF3LYPBSMX7FAXPAVE3VJOSFSBHOG23LQHWB` |
-| Deployed at ledger | `6383502` |
+| Deployed at ledger | `6383506` |
 
 Explorer links: `https://stellar.expert/explorer/testnet/contract/<address>` and `.../tx/<hash>`.
 
@@ -68,16 +68,18 @@ Explorer links: `https://stellar.expert/explorer/testnet/contract/<address>` and
 
 ## 4. Evidence (real testnet transactions)
 
-Full append-only log with ledger numbers: [`docs/evidence.md`](docs/evidence.md). Sample rows from the release-gate runs:
+Full append-only log with ledger numbers: [`docs/evidence.md`](docs/evidence.md). Sample rows from the release-gate runs on the current factory:
 
 | What it proves | Tx hash |
 |---|---|
-| Factory created a vault | `1d2804d03f290580cb8dd66bd9834bea213a99349f18f7a09f1b331c6529e3de` |
-| Keeper filled DCA order #1 (10 TUSDC -> XLM), no manual execute call | `5969337457f7707231c2eeae422c82524b22212244c3de3cfa1c0bed3b0d06bd` |
-| Owner cancelled DCA order #1 | `683ea4e7fda292d0b03e5f09121dedeb93c88785bef858c3baca2a6e8e88e937` |
-| Keeper filled buy-the-dip trigger #2 | `21fc0c0bc50142d6b193969b6647d1e5ff4982f0aa08c62038d2fba50a23d6c1` |
-| Owner withdrew all TUSDC (test token) | `54ac55350f4341c5a111290ed589d47b501c539b050c44d938ae6593ab862554` |
-| Owner withdrew all XLM | `a0cc4981c55acb1015f28728c89be67f4929ac41b6014f8770e2836f2d777676` |
+| Factory created a vault | `5a9436b33588e4f0a1dd64590cd1956e708dcd46970b3e53a7fa189793e3c2c3` |
+| Keeper filled DCA order #1 (10 TUSDC -> XLM), no manual execute call | `c8712ddf0c50730304aa524bd6acb16e9ad63a05559d062447b1dfa7d16e576e` |
+| Owner cancelled DCA order #1 | `5e3b104f2c9a764eec26cec7b7d673e6e36076ade6d132bddcbbe3fd7980b1ea` |
+| Keeper filled buy-the-dip trigger #2 | `c11fea411a0ab20f35f0e52bab8a293f1f94421751ff7a20d6311de83512746b` |
+| Keeper filled limit sell trigger #3 (5 XLM -> TUSDC) | `af012fc8cac60a1cfa8a7635170ea8ab9f2e941e1e2e733d44b3fc254f9535aa` |
+| Keeper filled stop-loss trigger #4 (5 XLM -> TUSDC) | `e7bd985084469382af1518c543f9eb5e321a88b6fb4a10487ec9b121b750b74d` |
+| Owner withdrew TUSDC (test token) | `f5e51773962f01582a10a61f9f3df33ea34c9842ec9401e69f480340d099ba25` |
+| Owner withdrew XLM | `0a733a408ba3982e544194a9838a7efe751836a0196f17e569f6f868f23f1135` |
 
 Testnet pool transactions (init and deposit) are recorded in the shell output of `npm run seed`; only tx hashes that were actually observed are listed in `docs/evidence.md`. `npm run e2e` adds one row per step each time it passes.
 
