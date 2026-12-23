@@ -200,7 +200,7 @@ async function quoteWithRetry(tokenIn: string, tokenOut: string, amountIn: bigin
   for (let attempt = 1; attempt <= 8; attempt += 1) {
     try {
       const q = await getAquariusQuote(tokenIn, tokenOut, amountIn);
-      if (q.success && q.swapChainXdr) return q;
+      if (q.success && q.swapChainXdr) return { ...q, swapChainXdr: q.swapChainXdr };
       lastError = "no Aquarius route";
     } catch (err) {
       lastError = err instanceof Error ? err.message : String(err);
