@@ -12,8 +12,7 @@ const RESULT_STYLE: Record<string, string> = {
 export default function AttemptsTable({ attempts }: { attempts: AttemptJson[] }) {
   return (
     <section className={CARD}>
-      <p className="label text-quiet">Keeper log</p>
-      <div className="mt-2 flex flex-wrap items-center justify-between gap-2">
+      <div className="flex flex-wrap items-center justify-between gap-2">
         <h2 className="display text-3xl">Recent keeper attempts</h2>
         <span className="pill pill-neutral">{attempts.length} rows</span>
       </div>
@@ -38,11 +37,17 @@ export default function AttemptsTable({ attempts }: { attempts: AttemptJson[] })
             </thead>
             <tbody className="divide-y divide-line bg-white">
               {attempts.map((a, i) => (
-                <tr key={`${a.onchainId}-${a.at}-${i}`} className="align-top">
+                <tr
+                  key={`${a.onchainId}-${a.at}-${i}`}
+                  className="row-in align-top"
+                  style={{ animationDelay: `${Math.min(i, 8) * 40}ms` }}
+                >
                   <td className="mono whitespace-nowrap px-3.5 py-3 text-xs">{timeText(a.at)}</td>
                   <td className="mono px-3.5 py-3 text-xs">#{a.onchainId}</td>
                   <td className="px-3.5 py-3">
-                    <span className={RESULT_STYLE[a.result] ?? "pill pill-neutral"}>{a.result}</span>
+                    <span className={`${RESULT_STYLE[a.result] ?? "pill pill-neutral"} capitalize`}>
+                      {a.result === "ok" ? "OK" : a.result}
+                    </span>
                   </td>
                   <td className="px-3.5 py-3 text-xs text-body">{a.result === "ok" ? "filled" : reasonText(a.reason) || "—"}</td>
                   <td className="mono num px-3.5 py-3 text-xs">{a.amountIn ? formatUnits(a.amountIn, 7, 4) : "—"}</td>

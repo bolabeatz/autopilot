@@ -7,7 +7,7 @@ export default function Loading() {
     <div className="min-h-screen bg-white">
       <NetworkBadge />
       <SiteHeader>
-        <span className="pr-2 font-mono text-[0.68rem] uppercase tracking-[0.1em] text-quiet">Stellar testnet</span>
+        <span className="pr-2 text-xs text-quiet">Stellar testnet</span>
       </SiteHeader>
       <main className="mx-auto max-w-[860px] space-y-8 px-5 py-12">
         <LoadingStatus label="Loading Autopilot" />
