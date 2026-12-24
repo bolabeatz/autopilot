@@ -186,9 +186,9 @@ export default function Dashboard({ vaultParam }: { vaultParam: string | null })
   const walletVault = isOwner ? state?.vault : null;
 
   const testFundsPanel = (
-    <div className="nb-inset p-4">
-      <p className="nb-label text-muted">Test funds · testnet only</p>
-      <p className="mt-1 text-xs leading-relaxed text-muted">
+    <div className="inset p-4">
+      <p className="label text-quiet">Test funds · testnet only</p>
+      <p className="mt-2 text-xs leading-relaxed text-quiet">
         Get test XLM first to create a vault. TUSDC is a test token with no value. A wallet needs the TUSDC
         trustline before it can hold TUSDC. The demo faucet needs the demo token that `npm run demo` creates.
       </p>
@@ -222,14 +222,20 @@ export default function Dashboard({ vaultParam }: { vaultParam: string | null })
   );
 
   return (
-    <div className="min-h-screen">
+    <div className="min-h-screen bg-[#f7f8f8]">
       <NetworkBadge />
       <SiteHeader>
-        <div className="flex flex-wrap items-center gap-2">
-          <ProgressLink href="/#how-it-works" className="nb-label hidden hover:underline lg:inline">
+        <div className="ml-auto flex flex-wrap items-center justify-end gap-2 pr-1">
+          <ProgressLink
+            href="/#how-it-works"
+            className="hidden text-sm font-medium text-body transition-colors hover:text-ink lg:inline"
+          >
             How it works
           </ProgressLink>
-          <ProgressLink href="/#faq" className="nb-label hidden hover:underline lg:inline">
+          <ProgressLink
+            href="/#faq"
+            className="hidden text-sm font-medium text-body transition-colors hover:text-ink lg:inline"
+          >
             FAQ
           </ProgressLink>
           <button type="button" className={BTN_GHOST_SM} onClick={() => void runKeeper()} disabled={busy !== null}>
@@ -239,355 +245,384 @@ export default function Dashboard({ vaultParam }: { vaultParam: string | null })
         </div>
       </SiteHeader>
 
-      <main className="mx-auto max-w-6xl space-y-6 px-4 py-6 sm:px-6 sm:py-8">
-        {error ? (
-          <div className="border-2 border-ink bg-[#ffd4cd] px-4 py-3 text-sm font-medium shadow-[3px_3px_0_var(--ink)]">
-            {error}
-          </div>
-        ) : null}
-        {notice ? (
-          <div className="border-2 border-ink bg-[#c7f0d8] px-4 py-3 text-sm font-medium shadow-[3px_3px_0_var(--ink)]">
-            {notice.text}{" "}
-            {notice.hash ? (
-              <a className="mono underline" href={`${TX_EXPLORER}${notice.hash}`} target="_blank" rel="noreferrer">
-                tx {shortHash(notice.hash)}
-              </a>
-            ) : null}
-          </div>
-        ) : null}
+      <main className="mx-auto max-w-[1120px] px-5 pb-20 pt-10 sm:px-6 sm:pt-12">
+        <div className="mb-8 max-w-2xl">
+          <p className="label text-quiet">Stellar testnet · Test funds only</p>
+          <h1 className="display mt-3 text-4xl sm:text-5xl">
+            {state?.vault ? (isOwner ? "Your vault" : "Vault view") : "Your vault"}
+          </h1>
+          <p className="mt-4 text-[1.05rem] leading-relaxed text-body">
+            {state?.vault
+              ? "Balances, orders and keeper attempts, read from the chain. TUSDC is a test token."
+              : "Connect a Stellar testnet wallet to create or open a vault. No wallet? Open any vault read-only with its contract address."}
+          </p>
+        </div>
 
-        {/* Prices */}
-        <section className="grid gap-4 sm:grid-cols-2" aria-busy={!pricesReady}>
-          <div className={CARD_FLAT}>
-            <p className="nb-label text-muted">Reflector oracle · triggers use this</p>
-            {!pricesReady ? (
-              <>
-                <Sk className="mt-3 h-6 w-48 max-w-full" />
-                <Sk className="mt-2 h-3 w-24" />
-              </>
-            ) : prices?.oracle ? (
-              <>
-                <div className="mt-2 flex flex-wrap items-center gap-2">
-                  <span className="mono text-xl font-semibold">{formatPrice(prices.oracle.price7)}</span>
-                  <span className={`nb-tag ${prices.oracle.fresh ? "nb-tag-green" : "nb-tag-ticket"}`}>
-                    {prices.oracle.fresh ? "fresh" : "stale — orders wait"}
-                  </span>
-                </div>
-                <p className="mono mt-1 text-xs text-muted">updated {prices.oracle.ageSecs} s ago</p>
-              </>
-            ) : (
-              <p className="mt-2 text-sm font-medium">{prices?.oracleError ?? "Oracle price unavailable."}</p>
-            )}
-          </div>
-          <div className={CARD_FLAT}>
-            <p className="nb-label text-muted">Demo pool mid price · TUSDC is a test token</p>
-            {!pricesReady ? (
-              <Sk className="mt-3 h-6 w-44 max-w-full" />
-            ) : prices?.pool ? (
-              <p className="mono mt-2 text-xl font-semibold">{formatPrice(prices.pool.price7)}</p>
-            ) : (
-              <p className="mt-2 text-sm text-muted">{prices?.poolError ?? "Pool price unavailable."}</p>
-            )}
-          </div>
-        </section>
+        <div className="space-y-5">
+          {error ? (
+            <div className="rounded-[16px] border border-[#f1c9c4] bg-bad-wash px-4 py-3 text-sm font-medium text-bad">
+              {error}
+            </div>
+          ) : null}
+          {notice ? (
+            <div className="rounded-[16px] border border-[#bfe3cf] bg-good-wash px-4 py-3 text-sm font-medium text-good">
+              {notice.text}{" "}
+              {notice.hash ? (
+                <a
+                  className="mono underline decoration-good/30 underline-offset-2 hover:decoration-good"
+                  href={`${TX_EXPLORER}${notice.hash}`}
+                  target="_blank"
+                  rel="noreferrer"
+                >
+                  tx {shortHash(notice.hash)}
+                </a>
+              ) : null}
+            </div>
+          ) : null}
 
-        {/* No wallet and no vault selected */}
-        {!selectedVault && !address ? (
-          <section className={CARD}>
-            <p className="nb-label text-muted">Read-only</p>
-            <h1 className="mt-1 text-2xl font-extrabold tracking-tight">Open your vault</h1>
-            <p className="mt-2 text-sm leading-relaxed text-ink/80">
-              Connect a Stellar testnet wallet to create or open a vault. You can also view any vault read-only
-              with its contract address.
-            </p>
-            <form
-              className="mt-4 flex flex-col gap-2 sm:flex-row"
-              onSubmit={(e) => {
-                e.preventDefault();
-                if (isContractId(vaultInput.trim())) setSelectedVault(vaultInput.trim());
-                else setError("Enter a vault contract address (C...)");
-              }}
-            >
-              <input
-                className={INPUT}
-                placeholder="Vault contract address (C...)"
-                value={vaultInput}
-                onChange={(e) => setVaultInput(e.target.value)}
-              />
-              <button type="submit" className={BTN_GHOST}>
-                View read-only
-              </button>
-            </form>
-          </section>
-        ) : null}
-
-        {/* Connected wallet but no vault yet */}
-        {address && !selectedVault && state && !state.vault && !stateLoading ? (
-          <section className={CARD}>
-            <p className="nb-label text-muted">Step 1</p>
-            <h2 className="mt-1 text-2xl font-extrabold tracking-tight">Create your vault</h2>
-            <p className="mt-2 max-w-2xl text-sm leading-relaxed text-ink/80">
-              A vault is your own contract. It holds your funds and checks every order rule on-chain. Only you
-              can withdraw, cancel orders or pause it.
-            </p>
-            <button
-              type="button"
-              className={`${BTN} mt-4`}
-              disabled={busy !== null}
-              onClick={() =>
-                void run("Create vault", async () => {
-                  const result = await submitAction(address, {
-                    action: "create_vault",
-                    maxSlippageBps: 100,
-                  });
-                  setNotice({ text: "Vault created.", hash: result.hash });
-                  await loadState();
-                })
-              }
-            >
-              {busy === "Create vault" ? "Waiting for wallet…" : "Create vault"}
-            </button>
-            <div className="mt-4">{testFundsPanel}</div>
-          </section>
-        ) : null}
-
-        {stateLoading && !state?.vault && (selectedVault || address) ? (
-          <>
-            <VaultSkeleton />
-            <ListSkeleton rows={2} />
-          </>
-        ) : null}
-
-        {/* Vault card */}
-        {state?.vault && state.config ? (
-          <>
-            <section className={CARD}>
-              <div className="flex flex-wrap items-start justify-between gap-4">
-                <div className="min-w-0">
-                  <div className="flex flex-wrap items-center gap-2">
-                    <h2 className="text-2xl font-extrabold tracking-tight">
-                      {isOwner ? "Your vault" : "Vault (read-only)"}
-                    </h2>
-                    <span className={`nb-tag ${state.config.paused ? "nb-tag-ticket" : "nb-tag-green"}`}>
-                      {state.config.paused ? "Paused" : "Active"}
+          {/* Prices */}
+          <section className="grid gap-4 sm:grid-cols-2" aria-busy={!pricesReady}>
+            <div className={CARD_FLAT}>
+              <p className="label text-quiet">Reflector oracle · triggers use this</p>
+              {!pricesReady ? (
+                <>
+                  <Sk className="mt-4 h-7 w-56 max-w-full" />
+                  <Sk className="mt-3 h-3 w-24" />
+                </>
+              ) : prices?.oracle ? (
+                <>
+                  <div className="mt-3 flex flex-wrap items-center gap-2.5">
+                    <span className="num text-xl font-semibold tracking-[-0.03em] sm:text-2xl">
+                      {formatPrice(prices.oracle.price7)}
+                    </span>
+                    <span className={`pill ${prices.oracle.fresh ? "pill-good" : "pill-warn"}`}>
+                      {prices.oracle.fresh ? "fresh" : "stale — orders wait"}
                     </span>
                   </div>
-                  <p className="mono mt-1 break-all text-sm">{state.vault}</p>
-                  <p className="mt-1 break-all text-xs text-muted">
-                    Owner: <span className="mono break-all">{state.owner}</span> · max slippage{" "}
-                    {(state.config.maxSlippageBps / 100).toFixed(2)}% · oracle max age{" "}
-                    {state.config.maxOracleAgeSecs} s
-                  </p>
-                </div>
-                <div className="flex flex-wrap items-center gap-2">
-                  <button
-                    type="button"
-                    className={BTN_GHOST_SM}
-                    onClick={() => {
-                      void navigator.clipboard?.writeText(state.vault ?? "");
-                      setNotice({ text: "Vault address copied." });
-                    }}
-                  >
-                    Copy address
-                  </button>
-                  <a
-                    className={BTN_GHOST_SM}
-                    href={`${CONTRACT_EXPLORER}${state.vault}`}
-                    target="_blank"
-                    rel="noreferrer"
-                  >
-                    Explorer
-                  </a>
-                </div>
-              </div>
+                  <p className="mono mt-2 text-xs text-quiet">updated {prices.oracle.ageSecs} s ago</p>
+                </>
+              ) : (
+                <p className="mt-3 text-sm font-medium">{prices?.oracleError ?? "Oracle price unavailable."}</p>
+              )}
+            </div>
+            <div className={CARD_FLAT}>
+              <p className="label text-quiet">Demo pool mid price · TUSDC is a test token</p>
+              {!pricesReady ? (
+                <Sk className="mt-4 h-7 w-52 max-w-full" />
+              ) : prices?.pool ? (
+                <p className="num mt-3 text-xl font-semibold tracking-[-0.03em] sm:text-2xl">
+                  {formatPrice(prices.pool.price7)}
+                </p>
+              ) : (
+                <p className="mt-3 text-sm text-quiet">{prices?.poolError ?? "Pool price unavailable."}</p>
+              )}
+            </div>
+          </section>
 
-              <div className="mt-5 grid gap-4 sm:grid-cols-2">
-                <div className="nb-inset p-4">
-                  <p className="nb-label text-muted">XLM balance</p>
-                  <p className="mono mt-1 text-2xl font-semibold">{formatUnits(state.balances.xlm)} XLM</p>
-                  {isOwner ? (
-                    <button
-                      type="button"
-                      className={`${BTN_GHOST_SM} mt-3`}
-                      disabled={busy !== null || BigInt(state.balances.xlm) <= 0n}
-                      onClick={() =>
-                        void action(
-                          {
-                            action: "withdraw",
-                            vault: state.vault,
-                            asset: state.config!.xlm,
-                            amount: state.balances.xlm,
-                          },
-                          "Withdraw XLM",
-                        )
-                      }
-                    >
-                      Withdraw all XLM
-                    </button>
-                  ) : null}
-                </div>
-                <div className="nb-inset p-4">
-                  <p className="nb-label text-muted">{quoteCode} balance · test token</p>
-                  <p className="mono mt-1 text-2xl font-semibold">
-                    {formatUnits(state.balances.quote)} {quoteCode}
-                  </p>
-                  {isOwner ? (
-                    <button
-                      type="button"
-                      className={`${BTN_GHOST_SM} mt-3`}
-                      disabled={busy !== null || BigInt(state.balances.quote) <= 0n}
-                      onClick={() =>
-                        void action(
-                          {
-                            action: "withdraw",
-                            vault: state.vault,
-                            asset: state.config!.quoteAsset,
-                            amount: state.balances.quote,
-                          },
-                          `Withdraw ${quoteCode}`,
-                        )
-                      }
-                    >
-                      Withdraw all {quoteCode}
-                    </button>
-                  ) : null}
-                </div>
-              </div>
+          {/* No wallet and no vault selected */}
+          {!selectedVault && !address ? (
+            <section className={CARD}>
+              <p className="label text-quiet">Read-only</p>
+              <h2 className="display mt-2 text-3xl">Open a vault</h2>
+              <p className="mt-3 max-w-2xl text-sm leading-relaxed text-body">
+                Connect a Stellar testnet wallet to create or open a vault. You can also view any vault
+                read-only with its contract address.
+              </p>
+              <form
+                className="mt-5 flex flex-col gap-2.5 sm:flex-row"
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  if (isContractId(vaultInput.trim())) setSelectedVault(vaultInput.trim());
+                  else setError("Enter a vault contract address (C...)");
+                }}
+              >
+                <input
+                  className={INPUT}
+                  placeholder="Vault contract address (C...)"
+                  value={vaultInput}
+                  onChange={(e) => setVaultInput(e.target.value)}
+                />
+                <button type="submit" className={`${BTN_GHOST} shrink-0`}>
+                  View read-only
+                </button>
+              </form>
+            </section>
+          ) : null}
 
-              {isOwner ? (
-                <div className="mt-5 space-y-4">
-                  <div className="flex flex-wrap gap-2">
+          {/* Connected wallet but no vault yet */}
+          {address && !selectedVault && state && !state.vault && !stateLoading ? (
+            <section className={CARD}>
+              <p className="label text-quiet">Step 1</p>
+              <h2 className="display mt-2 text-3xl">Create your vault</h2>
+              <p className="mt-3 max-w-2xl text-sm leading-relaxed text-body">
+                A vault is your own contract. It holds your funds and checks every order rule on-chain. Only
+                you can withdraw, cancel orders or pause it.
+              </p>
+              <button
+                type="button"
+                className={`${BTN} mt-5`}
+                disabled={busy !== null}
+                onClick={() =>
+                  void run("Create vault", async () => {
+                    const result = await submitAction(address, {
+                      action: "create_vault",
+                      maxSlippageBps: 100,
+                    });
+                    setNotice({ text: "Vault created.", hash: result.hash });
+                    await loadState();
+                  })
+                }
+              >
+                {busy === "Create vault" ? "Waiting for wallet…" : "Create vault"}
+              </button>
+              <div className="mt-5">{testFundsPanel}</div>
+            </section>
+          ) : null}
+
+          {stateLoading && !state?.vault && (selectedVault || address) ? (
+            <>
+              <VaultSkeleton />
+              <ListSkeleton rows={2} />
+            </>
+          ) : null}
+
+          {/* Vault card */}
+          {state?.vault && state.config ? (
+            <>
+              <section className={CARD}>
+                <div className="flex flex-wrap items-start justify-between gap-4">
+                  <div className="min-w-0">
+                    <div className="flex flex-wrap items-center gap-2.5">
+                      <h2 className="display text-3xl">{isOwner ? "Your vault" : "Vault (read-only)"}</h2>
+                      <span className={`pill ${state.config.paused ? "pill-warn" : "pill-good"}`}>
+                        {state.config.paused ? "Paused" : "Active"}
+                      </span>
+                    </div>
+                    <p className="mono mt-3 break-all text-sm text-ink">{state.vault}</p>
+                    <p className="mt-2 break-all text-xs leading-relaxed text-quiet">
+                      Owner: <span className="mono break-all">{state.owner}</span> · max slippage{" "}
+                      {(state.config.maxSlippageBps / 100).toFixed(2)}% · oracle max age{" "}
+                      {state.config.maxOracleAgeSecs} s
+                    </p>
+                  </div>
+                  <div className="flex flex-wrap items-center gap-2">
                     <button
                       type="button"
                       className={BTN_GHOST_SM}
-                      disabled={busy !== null}
-                      onClick={() =>
-                        void action(
-                          { action: "set_paused", vault: state.vault, paused: !state.config!.paused },
-                          state.config!.paused ? "Resume vault" : "Pause vault",
-                        )
-                      }
+                      onClick={() => {
+                        void navigator.clipboard?.writeText(state.vault ?? "");
+                        setNotice({ text: "Vault address copied." });
+                      }}
                     >
-                      {state.config.paused ? "Resume vault" : "Pause vault"}
+                      Copy address
                     </button>
+                    <a
+                      className={BTN_GHOST_SM}
+                      href={`${CONTRACT_EXPLORER}${state.vault}`}
+                      target="_blank"
+                      rel="noreferrer"
+                    >
+                      Explorer
+                    </a>
                   </div>
-
-                  <form
-                    className="nb-inset flex flex-col gap-3 p-4 sm:flex-row sm:items-end"
-                    onSubmit={(e) => {
-                      e.preventDefault();
-                      void run("Deposit", async () => {
-                        const { parseUnits } = await import("@/lib/format");
-                        const raw = parseUnits(depositAmount);
-                        if (raw <= 0n) throw new Error("deposit amount must be positive");
-                        const asset = depositAsset === "xlm" ? state.config!.xlm : state.config!.quoteAsset;
-                        const result = await submitAction(address!, {
-                          action: "deposit",
-                          vault: state.vault,
-                          asset,
-                          amount: raw.toString(),
-                        });
-                        setNotice({ text: "Deposit confirmed.", hash: result.hash });
-                        await loadState();
-                      });
-                    }}
-                  >
-                    <label className="block text-sm sm:w-44">
-                      <span className="nb-label mb-1 block text-muted">Deposit asset</span>
-                      <select
-                        className={INPUT}
-                        value={depositAsset}
-                        onChange={(e) => setDepositAsset(e.target.value as "xlm" | "quote")}
-                      >
-                        <option value="quote">{quoteCode} (test token)</option>
-                        <option value="xlm">XLM</option>
-                      </select>
-                    </label>
-                    <label className="block flex-1 text-sm">
-                      <span className="nb-label mb-1 block text-muted">
-                        Amount ({depositAsset === "xlm" ? "XLM" : quoteCode})
-                      </span>
-                      <input
-                        className={INPUT}
-                        inputMode="decimal"
-                        value={depositAmount}
-                        onChange={(e) => setDepositAmount(e.target.value)}
-                      />
-                    </label>
-                    <button type="submit" className={BTN} disabled={busy !== null}>
-                      {busy === "Deposit" ? "Waiting for wallet…" : "Deposit"}
-                    </button>
-                  </form>
-
-                  {testFundsPanel}
                 </div>
-              ) : (
-                <p className="mt-4 text-sm text-ink/80">
-                  Read-only view. Connect the owner wallet to deposit, create orders, withdraw or pause.
-                </p>
-              )}
-            </section>
 
-            <OrderList
-              orders={state.orders}
-              xlm={xlm}
-              canCancel={isOwner}
-              busy={busy !== null}
-              onCancel={(orderId) =>
-                void action({ action: "cancel_order", vault: state.vault, orderId }, `Cancel order #${orderId}`)
-              }
-            />
+                <div className="mt-6 grid gap-4 sm:grid-cols-2">
+                  <div className="inset p-5">
+                    <p className="label text-quiet">XLM balance</p>
+                    <p className="num mt-2 text-3xl font-semibold tracking-[-0.04em]">
+                      {formatUnits(state.balances.xlm)} XLM
+                    </p>
+                    {isOwner ? (
+                      <button
+                        type="button"
+                        className={`${BTN_GHOST_SM} mt-4`}
+                        disabled={busy !== null || BigInt(state.balances.xlm) <= 0n}
+                        onClick={() =>
+                          void action(
+                            {
+                              action: "withdraw",
+                              vault: state.vault,
+                              asset: state.config!.xlm,
+                              amount: state.balances.xlm,
+                            },
+                            "Withdraw XLM",
+                          )
+                        }
+                      >
+                        Withdraw all XLM
+                      </button>
+                    ) : null}
+                  </div>
+                  <div className="inset p-5">
+                    <p className="label text-quiet">{quoteCode} balance · test token</p>
+                    <p className="num mt-2 text-3xl font-semibold tracking-[-0.04em]">
+                      {formatUnits(state.balances.quote)} {quoteCode}
+                    </p>
+                    {isOwner ? (
+                      <button
+                        type="button"
+                        className={`${BTN_GHOST_SM} mt-4`}
+                        disabled={busy !== null || BigInt(state.balances.quote) <= 0n}
+                        onClick={() =>
+                          void action(
+                            {
+                              action: "withdraw",
+                              vault: state.vault,
+                              asset: state.config!.quoteAsset,
+                              amount: state.balances.quote,
+                            },
+                            `Withdraw ${quoteCode}`,
+                          )
+                        }
+                      >
+                        Withdraw all {quoteCode}
+                      </button>
+                    ) : null}
+                  </div>
+                </div>
 
-            {isOwner && walletVault ? (
-              <OrderForm
-                key={walletVault}
-                vault={walletVault}
-                xlm={xlm}
-                quoteSac={quoteSac}
-                oraclePrice7={prices?.oracle?.price7 ?? null}
-                disabled={busy !== null}
-                busy={busy === "Create order"}
-                onSubmit={async (body, label) => {
-                  await action(body, label);
-                }}
-              />
-            ) : null}
+                {isOwner ? (
+                  <div className="mt-6 space-y-4">
+                    <div className="flex flex-wrap gap-2">
+                      <button
+                        type="button"
+                        className={BTN_GHOST_SM}
+                        disabled={busy !== null}
+                        onClick={() =>
+                          void action(
+                            { action: "set_paused", vault: state.vault, paused: !state.config!.paused },
+                            state.config!.paused ? "Resume vault" : "Pause vault",
+                          )
+                        }
+                      >
+                        {state.config.paused ? "Resume vault" : "Pause vault"}
+                      </button>
+                    </div>
 
-            <AttemptsTable attempts={state.attempts} />
+                    <form
+                      className="inset flex flex-col gap-3 p-4 sm:flex-row sm:items-end"
+                      onSubmit={(e) => {
+                        e.preventDefault();
+                        void run("Deposit", async () => {
+                          const { parseUnits } = await import("@/lib/format");
+                          const raw = parseUnits(depositAmount);
+                          if (raw <= 0n) throw new Error("deposit amount must be positive");
+                          const asset = depositAsset === "xlm" ? state.config!.xlm : state.config!.quoteAsset;
+                          const result = await submitAction(address!, {
+                            action: "deposit",
+                            vault: state.vault,
+                            asset,
+                            amount: raw.toString(),
+                          });
+                          setNotice({ text: "Deposit confirmed.", hash: result.hash });
+                          await loadState();
+                        });
+                      }}
+                    >
+                      <label className="block text-sm sm:w-48">
+                        <span className="label mb-1.5 block text-quiet">Deposit asset</span>
+                        <select
+                          className={INPUT}
+                          value={depositAsset}
+                          onChange={(e) => setDepositAsset(e.target.value as "xlm" | "quote")}
+                        >
+                          <option value="quote">{quoteCode} (test token)</option>
+                          <option value="xlm">XLM</option>
+                        </select>
+                      </label>
+                      <label className="block flex-1 text-sm">
+                        <span className="label mb-1.5 block text-quiet">
+                          Amount ({depositAsset === "xlm" ? "XLM" : quoteCode})
+                        </span>
+                        <input
+                          className={INPUT}
+                          inputMode="decimal"
+                          value={depositAmount}
+                          onChange={(e) => setDepositAmount(e.target.value)}
+                        />
+                      </label>
+                      <button type="submit" className={BTN} disabled={busy !== null}>
+                        {busy === "Deposit" ? "Waiting for wallet…" : "Deposit"}
+                      </button>
+                    </form>
 
-            {tick ? (
-              <section className={CARD}>
-                <h2 className="text-2xl font-extrabold tracking-tight">Last keeper tick</h2>
-                <p className="mt-1 text-sm">
-                  Checked {tick.summary.checked} · executed {tick.summary.executed} · waiting{" "}
-                  {tick.summary.waiting} · not due {tick.summary.notDue} · trigger waiting{" "}
-                  {tick.summary.triggerWaiting} · failed {tick.summary.failed}
-                </p>
-                {tick.logs.length > 0 ? (
-                  <pre className="mono mt-3 overflow-x-auto border-2 border-ink bg-ink p-3 text-xs text-cream">
-                    {tick.logs.join("\n")}
-                  </pre>
-                ) : null}
+                    {testFundsPanel}
+                  </div>
+                ) : (
+                  <p className="mt-5 rounded-[16px] bg-canvas px-4 py-3 text-sm text-body">
+                    Read-only view. Connect the owner wallet to deposit, create orders, withdraw or pause.
+                  </p>
+                )}
               </section>
-            ) : null}
-          </>
-        ) : null}
 
-        {selectedVault ? (
-          <p className="text-xs text-muted">
-            Viewing vault {shortAddr(selectedVault, 6, 6)} ·{" "}
-            <button
-              type="button"
-              className="underline"
-              onClick={() => {
-                setSelectedVault(null);
-                setState(null);
-              }}
-            >
-              close read-only view
-            </button>
-          </p>
-        ) : null}
+              <OrderList
+                orders={state.orders}
+                xlm={xlm}
+                canCancel={isOwner}
+                busy={busy !== null}
+                onCancel={(orderId) =>
+                  void action({ action: "cancel_order", vault: state.vault, orderId }, `Cancel order #${orderId}`)
+                }
+              />
+
+              {isOwner && walletVault ? (
+                <OrderForm
+                  key={walletVault}
+                  vault={walletVault}
+                  xlm={xlm}
+                  quoteSac={quoteSac}
+                  oraclePrice7={prices?.oracle?.price7 ?? null}
+                  disabled={busy !== null}
+                  busy={busy === "Create order"}
+                  onSubmit={async (body, label) => {
+                    await action(body, label);
+                  }}
+                />
+              ) : null}
+
+              <AttemptsTable attempts={state.attempts} />
+
+              {tick ? (
+                <section className={CARD}>
+                  <p className="label text-quiet">Keeper tick</p>
+                  <h2 className="display mt-2 text-3xl">Last keeper tick</h2>
+                  <p className="mt-3 text-sm text-body">
+                    Checked {tick.summary.checked} · executed {tick.summary.executed} · waiting{" "}
+                    {tick.summary.waiting} · not due {tick.summary.notDue} · trigger waiting{" "}
+                    {tick.summary.triggerWaiting} · failed {tick.summary.failed}
+                  </p>
+                  {tick.logs.length > 0 ? (
+                    <pre className="mono mt-4 overflow-x-auto rounded-[18px] bg-[#0d0d0f] p-4 text-xs leading-relaxed text-[#d9dbde]">
+                      {tick.logs.join("\n")}
+                    </pre>
+                  ) : null}
+                </section>
+              ) : null}
+            </>
+          ) : null}
+
+          {selectedVault ? (
+            <p className="text-center text-xs text-quiet">
+              Viewing vault {shortAddr(selectedVault, 6, 6)} ·{" "}
+              <button
+                type="button"
+                className="underline underline-offset-2 hover:text-ink"
+                onClick={() => {
+                  setSelectedVault(null);
+                  setState(null);
+                }}
+              >
+                close read-only view
+              </button>
+            </p>
+          ) : null}
+        </div>
+
+        <footer className="mt-14 flex flex-wrap items-center justify-between gap-2 border-t border-line pt-6 text-xs text-quiet">
+          <span>Autopilot · Stellar testnet only. TUSDC is a test token.</span>
+          <span className="font-mono uppercase tracking-[0.08em]">Stellar Hacks: Full Orbit</span>
+        </footer>
       </main>
     </div>
   );
