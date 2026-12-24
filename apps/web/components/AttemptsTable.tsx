@@ -3,54 +3,54 @@ import { formatUnits, reasonText, shortHash, timeText, TX_EXPLORER } from "@/lib
 import { CARD } from "@/lib/ui";
 
 const RESULT_STYLE: Record<string, string> = {
-  ok: "nb-tag nb-tag-green",
-  waiting: "nb-tag nb-tag-ticket",
-  failed: "nb-tag nb-tag-red",
-  pending: "nb-tag nb-tag-blue",
+  ok: "pill pill-good",
+  waiting: "pill pill-warn",
+  failed: "pill pill-bad",
+  pending: "pill pill-info",
 };
 
 export default function AttemptsTable({ attempts }: { attempts: AttemptJson[] }) {
   return (
     <section className={CARD}>
-      <p className="nb-label text-muted">Keeper log</p>
-      <div className="mt-1 flex flex-wrap items-center justify-between gap-2">
-        <h2 className="text-2xl font-extrabold tracking-tight">Recent keeper attempts</h2>
-        <span className="nb-tag nb-tag-cream">{attempts.length} rows</span>
+      <p className="label text-quiet">Keeper log</p>
+      <div className="mt-2 flex flex-wrap items-center justify-between gap-2">
+        <h2 className="display text-3xl">Recent keeper attempts</h2>
+        <span className="pill pill-neutral">{attempts.length} rows</span>
       </div>
-      <p className="mt-1 text-sm text-muted">
+      <p className="mt-3 text-sm leading-relaxed text-body">
         The keeper logs every try. A waiting row means no transaction was sent and no funds moved.
       </p>
       {attempts.length === 0 ? (
-        <p className="mt-4 text-sm text-muted">No attempts yet. The keeper writes here on its next tick.</p>
+        <p className="mt-4 text-sm text-quiet">No attempts yet. The keeper writes here on its next tick.</p>
       ) : (
-        <div className="mt-4 overflow-x-auto border-2 border-ink">
-          <table className="w-full text-left text-sm">
-            <thead className="border-b-2 border-ink bg-ink">
+        <div className="mt-5 overflow-x-auto rounded-[18px] border border-line">
+          <table className="w-full min-w-[760px] text-left text-sm">
+            <thead className="border-b border-line bg-canvas">
               <tr>
-                <th className="nb-label px-3 py-2 text-cream">Time (UTC)</th>
-                <th className="nb-label px-3 py-2 text-cream">Order</th>
-                <th className="nb-label px-3 py-2 text-cream">Result</th>
-                <th className="nb-label px-3 py-2 text-cream">Detail</th>
-                <th className="nb-label px-3 py-2 text-cream">Amount in</th>
-                <th className="nb-label px-3 py-2 text-cream">Amount out</th>
-                <th className="nb-label px-3 py-2 text-cream">Tx</th>
+                <th className="label px-3.5 py-3 text-quiet">Time (UTC)</th>
+                <th className="label px-3.5 py-3 text-quiet">Order</th>
+                <th className="label px-3.5 py-3 text-quiet">Result</th>
+                <th className="label px-3.5 py-3 text-quiet">Detail</th>
+                <th className="label px-3.5 py-3 text-quiet">Amount in</th>
+                <th className="label px-3.5 py-3 text-quiet">Amount out</th>
+                <th className="label px-3.5 py-3 text-quiet">Tx</th>
               </tr>
             </thead>
-            <tbody className="divide-y-2 divide-ink">
+            <tbody className="divide-y divide-line bg-white">
               {attempts.map((a, i) => (
-                <tr key={`${a.onchainId}-${a.at}-${i}`} className="align-top bg-cream">
-                  <td className="mono whitespace-nowrap px-3 py-2 text-xs">{timeText(a.at)}</td>
-                  <td className="mono px-3 py-2 text-xs">#{a.onchainId}</td>
-                  <td className="px-3 py-2">
-                    <span className={RESULT_STYLE[a.result] ?? "nb-tag nb-tag-cream"}>{a.result}</span>
+                <tr key={`${a.onchainId}-${a.at}-${i}`} className="align-top">
+                  <td className="mono whitespace-nowrap px-3.5 py-3 text-xs">{timeText(a.at)}</td>
+                  <td className="mono px-3.5 py-3 text-xs">#{a.onchainId}</td>
+                  <td className="px-3.5 py-3">
+                    <span className={RESULT_STYLE[a.result] ?? "pill pill-neutral"}>{a.result}</span>
                   </td>
-                  <td className="px-3 py-2 text-xs">{a.result === "ok" ? "filled" : reasonText(a.reason) || "—"}</td>
-                  <td className="mono px-3 py-2 text-xs">{a.amountIn ? formatUnits(a.amountIn, 7, 4) : "—"}</td>
-                  <td className="mono px-3 py-2 text-xs">{a.amountOut ? formatUnits(a.amountOut, 7, 4) : "—"}</td>
-                  <td className="mono px-3 py-2 text-xs">
+                  <td className="px-3.5 py-3 text-xs text-body">{a.result === "ok" ? "filled" : reasonText(a.reason) || "—"}</td>
+                  <td className="mono num px-3.5 py-3 text-xs">{a.amountIn ? formatUnits(a.amountIn, 7, 4) : "—"}</td>
+                  <td className="mono num px-3.5 py-3 text-xs">{a.amountOut ? formatUnits(a.amountOut, 7, 4) : "—"}</td>
+                  <td className="mono px-3.5 py-3 text-xs">
                     {a.txHash ? (
                       <a
-                        className="underline hover:text-info"
+                        className="text-info underline decoration-info/30 underline-offset-2 hover:decoration-info"
                         href={`${TX_EXPLORER}${a.txHash}`}
                         target="_blank"
                         rel="noreferrer"
@@ -59,7 +59,7 @@ export default function AttemptsTable({ attempts }: { attempts: AttemptJson[] })
                         {shortHash(a.txHash)}
                       </a>
                     ) : (
-                      <span className="text-muted">—</span>
+                      <span className="text-quiet">—</span>
                     )}
                   </td>
                 </tr>

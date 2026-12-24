@@ -4,7 +4,7 @@ import { useEffect, useState } from "react";
 import { errorText, shortAddr } from "@/lib/format";
 import { setLoading } from "@/lib/loading";
 import { connectWallet, disconnectWallet } from "@/lib/wallet";
-import { BTN, BTN_GHOST_SM } from "@/lib/ui";
+import { BTN_SM, BTN_GHOST_SM } from "@/lib/ui";
 
 export default function ConnectWallet({
   address,
@@ -47,7 +47,10 @@ export default function ConnectWallet({
   if (address) {
     return (
       <div className="flex items-center gap-2">
-        <span className="mono border-2 border-ink bg-cream px-2 py-1.5 text-xs font-medium" title={address}>
+        <span
+          className="mono rounded-full border border-line bg-canvas px-3 py-1.5 text-xs font-medium"
+          title={address}
+        >
           {shortAddr(address, 6, 4)}
         </span>
         <button type="button" className={BTN_GHOST_SM} onClick={() => void disconnect()}>
@@ -59,10 +62,10 @@ export default function ConnectWallet({
 
   return (
     <div className="flex flex-col items-end gap-1">
-      <button type="button" className={BTN} onClick={() => void connect()} disabled={connecting}>
+      <button type="button" className={BTN_SM} onClick={() => void connect()} disabled={connecting}>
         {connecting ? "Connecting…" : "Connect wallet"}
       </button>
-      {error ? <span className="max-w-xs text-right text-xs font-medium text-down">{error}</span> : null}
+      {error ? <span className="max-w-xs text-right text-xs font-medium text-bad">{error}</span> : null}
     </div>
   );
 }

@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { errorText, expectedOut, formatPrice, formatUnits, parseUnits, QUOTE_CODE, XLM_CODE } from "@/lib/format";
-import { CARD, INPUT, BTN, BTN_GHOST_SM } from "@/lib/ui";
+import { CARD, INPUT, BTN, BTN_GHOST_SM, BTN_SM } from "@/lib/ui";
 
 type OrderType = "dca-buy" | "dca-sell" | "limit-sell" | "stop-loss" | "buy-dip";
 
@@ -174,13 +174,13 @@ export default function OrderForm({
 
   return (
     <section className={CARD}>
-      <p className="nb-label text-muted">New order</p>
-      <h2 className="mt-1 text-2xl font-extrabold tracking-tight">Create an order</h2>
-      <p className="mt-1 text-sm text-muted">
+      <p className="label text-quiet">New order</p>
+      <h2 className="display mt-2 text-3xl">Create an order</h2>
+      <p className="mt-3 text-sm leading-relaxed text-body">
         Demo size: 5–20 XLM. Slippage is capped at 2% by the vault. TUSDC is a test token.
       </p>
 
-      <div className="mt-4 flex flex-wrap gap-2">
+      <div className="mt-5 flex flex-wrap gap-2">
         {TYPES.map((t) => (
           <button
             key={t.id}
@@ -189,19 +189,19 @@ export default function OrderForm({
               setType(t.id);
               setFormError(null);
             }}
-            className={t.id === type ? "nb-btn nb-btn-sm" : BTN_GHOST_SM}
+            className={t.id === type ? BTN_SM : BTN_GHOST_SM}
             aria-pressed={t.id === type}
           >
             {t.label}
           </button>
         ))}
       </div>
-      <p className="mt-3 text-sm leading-relaxed text-ink/80">{info.help}</p>
+      <p className="mt-4 text-sm leading-relaxed text-body">{info.help}</p>
 
-      <form className="mt-4 space-y-4" onSubmit={(e) => void handleSubmit(e)}>
+      <form className="mt-5 space-y-5" onSubmit={(e) => void handleSubmit(e)}>
         <div className="grid gap-4 sm:grid-cols-2">
           <label className="block text-sm">
-            <span className="nb-label mb-1 block text-muted">
+            <span className="label mb-1.5 block text-quiet">
               {isDca ? `Amount per run (${inUnit})` : `Amount (${inUnit})`}
             </span>
             <input
@@ -216,7 +216,7 @@ export default function OrderForm({
           {isDca ? (
             <>
               <label className="block text-sm">
-                <span className="nb-label mb-1 block text-muted">Number of runs</span>
+                <span className="label mb-1.5 block text-quiet">Number of runs</span>
                 <input
                   className={INPUT}
                   inputMode="numeric"
@@ -225,7 +225,7 @@ export default function OrderForm({
                 />
               </label>
               <label className="block text-sm">
-                <span className="nb-label mb-1 block text-muted">Interval</span>
+                <span className="label mb-1.5 block text-quiet">Interval</span>
                 <select className={INPUT} value={intervalSecs} onChange={(e) => setIntervalSecs(e.target.value)}>
                   {INTERVALS.map((i) => (
                     <option key={i.value} value={i.value}>
@@ -238,7 +238,7 @@ export default function OrderForm({
           ) : (
             <>
               <label className="block text-sm">
-                <span className="nb-label mb-1 block text-muted">Target price (TUSDC per XLM)</span>
+                <span className="label mb-1.5 block text-quiet">Target price (TUSDC per XLM)</span>
                 <input
                   className={INPUT}
                   inputMode="decimal"
@@ -248,7 +248,7 @@ export default function OrderForm({
                 />
               </label>
               <label className="block text-sm">
-                <span className="nb-label mb-1 block text-muted">Expires</span>
+                <span className="label mb-1.5 block text-quiet">Expires</span>
                 <select className={INPUT} value={expirySecs} onChange={(e) => setExpirySecs(e.target.value)}>
                   {EXPIRIES.map((o) => (
                     <option key={o.value} value={o.value}>
@@ -261,7 +261,7 @@ export default function OrderForm({
           )}
 
           <label className="block text-sm">
-            <span className="nb-label mb-1 block text-muted">Max slippage</span>
+            <span className="label mb-1.5 block text-quiet">Max slippage</span>
             <select className={INPUT} value={slippageBps} onChange={(e) => setSlippageBps(e.target.value)}>
               {SLIPPAGES.map((s) => (
                 <option key={s.value} value={s.value}>
@@ -272,20 +272,24 @@ export default function OrderForm({
           </label>
         </div>
 
-        <div className="nb-inset p-3 text-sm">
-          {estimate ? <p>Estimated output: {estimate}.</p> : <p className="text-muted">Enter an amount to see an estimate.</p>}
+        <div className="inset p-4 text-sm">
+          {estimate ? (
+            <p className="text-ink">Estimated output: {estimate}.</p>
+          ) : (
+            <p className="text-quiet">Enter an amount to see an estimate.</p>
+          )}
           {oraclePrice7 ? (
-            <p className="mono mt-1 text-xs text-muted">
+            <p className="mono mt-1.5 text-xs text-quiet">
               Current Reflector price: {formatPrice(oraclePrice7)}
               {targetText ? ` · Target: ${targetText}` : ""}
             </p>
           ) : (
-            <p className="mt-1 text-xs font-medium text-down">Oracle price is not available right now.</p>
+            <p className="mt-1.5 text-xs font-medium text-bad">Oracle price is not available right now.</p>
           )}
         </div>
 
         {formError ? (
-          <p className="border-2 border-ink bg-[#ffd4cd] px-3 py-2 text-sm font-medium">{formError}</p>
+          <p className="rounded-[13px] bg-bad-wash px-3.5 py-2.5 text-sm font-medium text-bad">{formError}</p>
         ) : null}
 
         <button type="submit" className={BTN} disabled={disabled || busy}>

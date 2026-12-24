@@ -5,9 +5,9 @@ import { formatPrice, formatUnits, QUOTE_CODE, timeText, XLM_CODE } from "@/lib/
 import { BTN_GHOST_SM, CARD } from "@/lib/ui";
 
 const STATUS_STYLE: Record<string, string> = {
-  active: "nb-tag nb-tag-green",
-  completed: "nb-tag nb-tag-blue",
-  cancelled: "nb-tag nb-tag-cream",
+  active: "pill pill-good",
+  completed: "pill pill-info",
+  cancelled: "pill pill-neutral",
 };
 
 function orderTitle(order: OrderJson, xlm: string): string {
@@ -47,27 +47,27 @@ export default function OrderList({
 }) {
   return (
     <section className={CARD}>
-      <p className="nb-label text-muted">On-chain orders</p>
-      <div className="mt-1 flex flex-wrap items-center justify-between gap-2">
-        <h2 className="text-2xl font-extrabold tracking-tight">Orders</h2>
-        <span className="nb-tag nb-tag-ticket">{orders.length} total</span>
+      <p className="label text-quiet">On-chain orders</p>
+      <div className="mt-2 flex flex-wrap items-center justify-between gap-2">
+        <h2 className="display text-3xl">Orders</h2>
+        <span className="pill pill-neutral">{orders.length} total</span>
       </div>
       {orders.length === 0 ? (
-        <p className="mt-3 text-sm text-muted">No orders yet.</p>
+        <p className="mt-4 text-sm text-quiet">No orders yet.</p>
       ) : (
-        <ul className="mt-4 space-y-3">
+        <ul className="mt-5 space-y-2.5">
           {orders.map((order) => (
             <li
               key={order.id}
-              className="nb-inset flex flex-col gap-3 p-4 sm:flex-row sm:items-center sm:justify-between"
+              className="inset flex flex-col gap-3 p-4 sm:flex-row sm:items-center sm:justify-between"
             >
               <div className="min-w-0">
                 <div className="flex flex-wrap items-center gap-2">
-                  <span className="mono text-sm font-semibold">#{order.id}</span>
-                  <span className="font-bold tracking-tight">{orderTitle(order, xlm)}</span>
-                  <span className={STATUS_STYLE[order.status] ?? "nb-tag nb-tag-cream"}>{order.status}</span>
+                  <span className="mono text-xs font-medium text-quiet">#{order.id}</span>
+                  <span className="font-semibold tracking-[-0.02em]">{orderTitle(order, xlm)}</span>
+                  <span className={STATUS_STYLE[order.status] ?? "pill pill-neutral"}>{order.status}</span>
                 </div>
-                <p className="mono mt-1.5 text-xs leading-relaxed text-muted">{orderDetail(order, xlm)}</p>
+                <p className="mono mt-2 text-xs leading-relaxed text-quiet">{orderDetail(order, xlm)}</p>
               </div>
               {canCancel && order.status === "active" ? (
                 <button
