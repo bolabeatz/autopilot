@@ -8,6 +8,50 @@ Event: Stellar Hacks: Full Orbit. Deadline: December 29, 2026, 20:00 UTC.
 
 ---
 
+## Judge quickstart
+
+From clone to `npm run doctor` to the live web app. No secrets are needed: the demo script creates and funds a testnet keeper key for you.
+
+Requirements: Node `22.12+`. Rust and Stellar CLI are not needed for this path.
+
+```bash
+git clone https://github.com/bolabeatz/autopilot.git
+cd autopilot
+npm install
+cp .env.example .env        # leave keys empty; testnet only
+
+npm run demo                # creates/funds a testnet keeper key, starts web + keeper on http://localhost:3000
+```
+
+Keep `npm run demo` running. In a second terminal:
+
+```bash
+cd autopilot
+npm run doctor              # expect: all 10 checks passed; exit 0
+```
+
+Then open the live web app while `npm run demo` runs:
+
+- Landing page: http://localhost:3000
+- Dashboard: http://localhost:3000/app (connect a testnet wallet to create a vault and orders)
+- Read-only dashboard, no wallet: http://localhost:3000/app?vault=CBEPERGQ4PUIPGLZWGKE7EMWCE4PF5YBMH6J4SQSDTGQYKOT2FV6UYME
+
+`doctor` needs the funded keeper key that `npm run demo` writes to `.env`. With the empty keys from `.env.example`, `doctor` fails its factory, oracle and keeper checks. If the Reflector feed is older than 300 s, wait for the next update and run `npm run doctor` again.
+
+Exact evidence links:
+
+- Full append-only proof log: [`docs/evidence.md`](https://github.com/bolabeatz/autopilot/blob/main/docs/evidence.md)
+- Factory deploy tx (ledger `6383502`): [`375f2466…16a0`](https://stellar.expert/explorer/testnet/tx/375f2466a2187b5edaeeab1e7ef469ffed4535f90beed152d6d011e581d216a0)
+- Current factory contract: [`CBGZQSA…35UQ`](https://stellar.expert/explorer/testnet/contract/CBGZQSAP5OVSBDLPUOHVD3SDBPXTCDCYMEYNC6YTZI5KHPSXYVR335UQ)
+- Keeper DCA fill: [`c8712ddf…576e`](https://stellar.expert/explorer/testnet/tx/c8712ddf0c50730304aa524bd6acb16e9ad63a05559d062447b1dfa7d16e576e)
+- Keeper limit sell fill: [`af012fc8…535aa`](https://stellar.expert/explorer/testnet/tx/af012fc8cac60a1cfa8a7635170ea8ab9f2e941e1e2e733d44b3fc254f9535aa)
+- Keeper stop-loss fill: [`e7bd9850…4d`](https://stellar.expert/explorer/testnet/tx/e7bd985084469382af1518c543f9eb5e321a88b6fb4a10487ec9b121b750b74d)
+- Sample rows and details: [§4 Evidence](#4-evidence-real-testnet-transactions)
+- Measured testnet liquidity and demo pool settings: [`docs/testnet-liquidity.md`](docs/testnet-liquidity.md)
+- Day-1 spike results (Aquarius router, Reflector, TUSDC, TTL): [`docs/spikes.md`](docs/spikes.md)
+
+---
+
 ## 1. What it does
 
 | Order type | What it does |
@@ -89,7 +133,7 @@ Testnet pool transactions (init and deposit) are recorded in the shell output of
 
 Requirements: Node `22.12+`. Rust with `cargo` and the pinned `soroban-sdk = 30.0.0` is needed for `npm test` (the contract tests) and to build the contracts. Stellar CLI `30.0.1` is only needed to build/deploy contracts. Without Rust, run `npx vitest run` for the SDK and keeper tests. `@stellar/stellar-sdk` is pinned to `17.4.0`.
 
-Judge quickstart (the contracts are already deployed on testnet; see §3):
+Run steps (same as the [Judge quickstart](#judge-quickstart) above; the contracts are already deployed on testnet, see §3):
 
 ```bash
 npm install                 # install workspaces (sdk, keeper, web)
