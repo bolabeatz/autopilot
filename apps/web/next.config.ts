@@ -10,6 +10,11 @@ const nextConfig: NextConfig = {
   // Keep one @stellar/stellar-sdk copy on the server: the SDK package and the API routes
   // must share the same Transaction class, or prepareTransaction's instanceof check fails.
   serverExternalPackages: ["better-sqlite3", "@stellar/stellar-sdk"],
+  // The API routes read the public deployment file from the repo root. Include it in each
+  // serverless function bundle, since it is outside the apps/web project directory.
+  outputFileTracingIncludes: {
+    "/api/**": ["../../deployments/testnet.json"],
+  },
   // Workspace packages use ESM ".js" specifiers that point to ".ts" sources.
   webpack(config) {
     config.resolve = config.resolve ?? {};
