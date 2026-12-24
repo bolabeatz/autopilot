@@ -25,6 +25,9 @@ jobs:
       - name: Typecheck
         run: npm run typecheck
 
+      - name: Typecheck scripts (strict)
+        run: npx tsc --noEmit --strict --module nodenext --moduleResolution nodenext --target es2022 --skipLibCheck scripts/*.ts
+
       - name: Unit tests (SDK and keeper)
         run: npx vitest run
 
