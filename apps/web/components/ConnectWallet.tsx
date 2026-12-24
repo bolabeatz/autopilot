@@ -63,7 +63,14 @@ export default function ConnectWallet({
   return (
     <div className="flex flex-col items-end gap-1">
       <button type="button" className={BTN_SM} onClick={() => void connect()} disabled={connecting}>
-        {connecting ? "Connecting…" : "Connect wallet"}
+        {connecting ? (
+          <>
+            <span className="spinner" aria-hidden="true" />
+            Connecting…
+          </>
+        ) : (
+          "Connect wallet"
+        )}
       </button>
       {error ? <span className="max-w-xs text-right text-xs font-medium text-bad">{error}</span> : null}
     </div>

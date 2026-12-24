@@ -4,6 +4,8 @@ export const QUOTE_CODE = "TUSDC";
 export const XLM_CODE = "XLM";
 export const TX_EXPLORER = "https://stellar.expert/explorer/testnet/tx/";
 export const CONTRACT_EXPLORER = "https://stellar.expert/explorer/testnet/contract/";
+/** Testnet demo vault from the second e2e run; used for the one-click read-only view. */
+export const DEMO_VAULT = "CBEPERGQ4PUIPGLZWGKE7EMWCE4PF5YBMH6J4SQSDTGQYKOT2FV6UYME";
 
 /** Parse a decimal string (max 7 decimals) into raw units. No floating point for money. */
 export function parseUnits(value: string, decimals = DECIMALS): bigint {

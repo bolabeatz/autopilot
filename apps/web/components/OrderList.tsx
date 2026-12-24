@@ -47,25 +47,29 @@ export default function OrderList({
 }) {
   return (
     <section className={CARD}>
-      <p className="label text-quiet">On-chain orders</p>
-      <div className="mt-2 flex flex-wrap items-center justify-between gap-2">
+      <div className="flex flex-wrap items-center justify-between gap-2">
         <h2 className="display text-3xl">Orders</h2>
         <span className="pill pill-neutral">{orders.length} total</span>
       </div>
       {orders.length === 0 ? (
-        <p className="mt-4 text-sm text-quiet">No orders yet.</p>
+        <p className="mt-4 text-sm text-quiet">
+          {canCancel ? "No orders yet. Create one below." : "No orders yet."}
+        </p>
       ) : (
         <ul className="mt-5 space-y-2.5">
-          {orders.map((order) => (
+          {orders.map((order, index) => (
             <li
               key={order.id}
-              className="inset flex flex-col gap-3 p-4 sm:flex-row sm:items-center sm:justify-between"
+              className="inset row-in flex flex-col gap-3 p-4 sm:flex-row sm:items-center sm:justify-between"
+              style={{ animationDelay: `${Math.min(index, 6) * 45}ms` }}
             >
               <div className="min-w-0">
                 <div className="flex flex-wrap items-center gap-2">
                   <span className="mono text-xs font-medium text-quiet">#{order.id}</span>
                   <span className="font-semibold tracking-[-0.02em]">{orderTitle(order, xlm)}</span>
-                  <span className={STATUS_STYLE[order.status] ?? "pill pill-neutral"}>{order.status}</span>
+                  <span className={`${STATUS_STYLE[order.status] ?? "pill pill-neutral"} capitalize`}>
+                    {order.status}
+                  </span>
                 </div>
                 <p className="mono mt-2 text-xs leading-relaxed text-quiet">{orderDetail(order, xlm)}</p>
               </div>

@@ -1,35 +1,17 @@
 import ProgressLink from "@/components/ProgressLink";
 import NetworkBadge from "@/components/NetworkBadge";
 import SiteHeader from "@/components/SiteHeader";
-import { BTN, BTN_GHOST } from "@/lib/ui";
+import RulePicker from "@/components/RulePicker";
+import { DEMO_VAULT } from "@/lib/format";
+import { BTN } from "@/lib/ui";
 
-const STATS = [
-  { value: "10 TUSDC", label: "each run in the demo" },
-  { value: "5 min", label: "demo interval" },
-  { value: "2%", label: "max slippage cap" },
-];
-
-const ORDER_TYPES = [
-  {
-    tag: "DCA",
-    title: "Recurring buy or sell",
-    body: "Fixed amount on a fixed interval. Total budget limits the order. The first run is one interval after you sign.",
-  },
-  {
-    tag: "Above",
-    title: "Limit sell",
-    body: "Sell XLM when the Reflector oracle price is at or above your target.",
-  },
-  {
-    tag: "Below",
-    title: "Stop-loss",
-    body: "Sell XLM when the Reflector oracle price is at or below your target.",
-  },
-  {
-    tag: "Dip",
-    title: "Buy-the-dip",
-    body: "Spend TUSDC to buy XLM when the oracle price falls to your target.",
-  },
+const TICKER = [
+  "Chain enforces the rule",
+  "Keeper holds no funds",
+  "Oracle price under 300 s",
+  "Slippage capped at 2%",
+  "One vault per owner",
+  "TUSDC is a test token",
 ];
 
 const CHECKS = [
@@ -50,7 +32,7 @@ const STEPS = [
   {
     n: "2",
     title: "Sign your rule",
-    body: "Pick an order type, amount, schedule or target price. The rule is stored on-chain. Nothing to watch.",
+    body: "Pick an order type, amount, schedule or target price. The rule is stored on-chain.",
   },
   {
     n: "3",
@@ -86,179 +68,35 @@ const FAQ = [
   },
 ];
 
-/* ---------- Wheel geometry ---------- */
-
-function polar(r: number, deg: number): [number, number] {
-  const rad = ((deg - 90) * Math.PI) / 180;
-  return [200 + r * Math.cos(rad), 200 + r * Math.sin(rad)];
-}
-
-function wedge(rIn: number, rOut: number, a0: number, a1: number): string {
-  const [x0, y0] = polar(rOut, a0);
-  const [x1, y1] = polar(rOut, a1);
-  const [x2, y2] = polar(rIn, a1);
-  const [x3, y3] = polar(rIn, a0);
-  return `M ${x0.toFixed(2)} ${y0.toFixed(2)} A ${rOut} ${rOut} 0 0 1 ${x1.toFixed(2)} ${y1.toFixed(2)} L ${x2.toFixed(2)} ${y2.toFixed(2)} A ${rIn} ${rIn} 0 0 0 ${x3.toFixed(2)} ${y3.toFixed(2)} Z`;
-}
-
-const WHEEL_ITEMS = [
-  { name: "DCA", active: true, label: [200, 94] as const, star: [200, 72] as const },
-  { name: "Limit sell", active: false, label: [313, 204] as const, star: [313, 184] as const },
-  { name: "Stop-loss", active: false, label: [200, 316] as const, star: [200, 296] as const },
-  { name: "Buy-the-dip", active: false, label: [87, 204] as const, star: [87, 184] as const },
-];
-
-const TICKS = Array.from({ length: 72 }, (_, i) => {
-  const deg = i * 5;
-  const major = i % 6 === 0;
-  const [x0, y0] = polar(major ? 161 : 165, deg);
-  const [x1, y1] = polar(171, deg);
-  return { x0, y0, x1, y1, major };
-});
-
-function Star({ x, y, fill }: { x: number; y: number; fill: string }) {
-  return (
-    <path
-      d="M0 -8 L2.2 -2.2 L8 0 L2.2 2.2 L0 8 L-2.2 2.2 L-8 0 L-2.2 -2.2 Z"
-      transform={`translate(${x} ${y})`}
-      fill={fill}
-    />
-  );
-}
-
-function RuleWheel() {
-  return (
-    <svg
-      viewBox="0 0 400 400"
-      className="mx-auto h-auto w-full max-w-[420px]"
-      role="img"
-      aria-label="Wheel of four Autopilot order types: DCA, limit sell, stop-loss and buy-the-dip"
-    >
-      {TICKS.map((t, i) => (
-        <line
-          key={i}
-          x1={t.x0}
-          y1={t.y0}
-          x2={t.x1}
-          y2={t.y1}
-          stroke={t.major ? "#9aa0a6" : "#c3c8cc"}
-          strokeWidth={t.major ? 1.6 : 1.1}
-          strokeLinecap="round"
-        />
-      ))}
-      <path d="M200 8 L194 19 L206 19 Z" fill="#161616" />
-
-      {WHEEL_ITEMS.map((item, i) => {
-        const a0 = i * 90 - 41;
-        const a1 = i * 90 + 41;
-        return (
-          <path
-            key={item.name}
-            d={wedge(80, 152, a0, a1)}
-            fill={item.active ? "#161616" : "#e6e9ea"}
-            stroke="#f3f4f3"
-            strokeWidth="2"
-          />
-        );
-      })}
-
-      <circle cx="200" cy="200" r="66" fill="#fff" stroke="#e3e5e6" strokeWidth="1.5" />
-      <text
-        x="200"
-        y="182"
-        textAnchor="middle"
-        fontFamily="var(--font-geist-mono), monospace"
-        fontSize="9.5"
-        letterSpacing="1.6"
-        fill="#64696f"
-      >
-        ONE VAULT
-      </text>
-      <text x="200" y="209" textAnchor="middle" fontSize="26" fontWeight="600" letterSpacing="-1" fill="#161616">
-        4 rules
-      </text>
-      <text x="200" y="228" textAnchor="middle" fontSize="11" fill="#64696f">
-        checked on-chain
-      </text>
-
-      {WHEEL_ITEMS.map((item) => (
-        <g key={item.name}>
-          <Star x={item.star[0]} y={item.star[1]} fill={item.active ? "#f26a1b" : "#9aa0a6"} />
-          <text
-            x={item.label[0]}
-            y={item.label[1]}
-            textAnchor="middle"
-            fontSize="13.5"
-            fontWeight="600"
-            letterSpacing="-0.3"
-            fill={item.active ? "#fff" : "#161616"}
-          >
-            {item.name}
-          </text>
-          {item.active ? (
-            <text
-              x="200"
-              y="111"
-              textAnchor="middle"
-              fontFamily="var(--font-geist-mono), monospace"
-              fontSize="8"
-              letterSpacing="1.4"
-              fill="#a8adb2"
-            >
-              ENFORCED
-            </text>
-          ) : null}
-        </g>
-      ))}
-    </svg>
-  );
-}
-
-/* ---------- Device illustration ---------- */
+const ORBIT_PATH = "M 300 40 A 262 182 0 1 1 299.9 40";
 
 function Device() {
   return (
     <div className="relative z-10 w-[min(80vw,340px)] lg:w-[310px]" aria-hidden="true">
-      <span className="pill pill-good absolute -right-4 top-8 z-20 bg-white shadow-[0_10px_24px_-12px_rgb(20_40_60/.45)]">
-        Chain enforced
-      </span>
       <div className="float relative">
-        <div className="relative rounded-[38px] border border-white/80 bg-gradient-to-b from-[#fcfcfb] to-[#d7d9d8] p-3 shadow-[0_36px_50px_-24px_rgb(20_40_60/.55),inset_0_1px_0_#fff]">
+        <div className="device-tilt relative rounded-[38px] border border-white/80 bg-gradient-to-b from-[#fcfcfb] to-[#d7d9d8] p-3 shadow-[0_36px_50px_-24px_rgb(20_40_60/.55),inset_0_1px_0_#fff]">
           <span className="absolute -left-2 top-16 h-9 w-2.5 rounded-full bg-[#f26a1b] shadow-[inset_0_1px_0_rgb(255_255_255/.5)]" />
           <span className="absolute -right-2 top-16 h-9 w-2.5 rounded-full bg-[#f26a1b] shadow-[inset_0_1px_0_rgb(255_255_255/.5)]" />
 
-          <div className="overflow-hidden rounded-[26px] border-[5px] border-[#1b1c1e] bg-[#070707] px-5 pb-5 pt-6 text-white">
-            <div className="flex items-center justify-between">
-              <span className="font-mono text-[10px] font-medium uppercase tracking-[0.18em] text-[#8d9297]">
-                Autopilot
-              </span>
-              <span className="flex items-center gap-1.5 font-mono text-[10px] font-medium uppercase tracking-[0.18em] text-[#8d9297]">
-                <span className="h-1.5 w-1.5 rounded-full bg-[#f26a1b]" />
-                Testnet
-              </span>
-            </div>
-            <p className="mt-5 font-mono text-[10px] uppercase tracking-[0.16em] text-[#9aa0a6]">
-              Recurring buy · TUSDC → XLM
-            </p>
-            <p className="mt-1.5 flex items-baseline gap-1.5">
+          <div className="relative overflow-hidden rounded-[26px] border-[5px] border-[#1b1c1e] bg-[#070707] px-5 pb-5 pt-6 text-white">
+            <p className="text-xs text-[#9aa0a6]">Recurring buy · TUSDC → XLM</p>
+            <p className="mt-2 flex items-baseline gap-1.5">
               <span className="num text-[46px] font-semibold leading-none tracking-[-0.045em]">10.00</span>
               <span className="text-[15px] text-[#b9bdc2]">TUSDC</span>
             </p>
             <p className="mt-2 text-[13px] text-[#9aa0a6]">per run · every 5 min</p>
             <div className="mt-5 grid grid-cols-4 gap-1.5">
-              <span className="h-1.5 rounded-full bg-[#f26a1b]" />
-              <span className="h-1.5 rounded-full bg-[#f26a1b]" />
-              <span className="h-1.5 rounded-full bg-white/15" />
-              <span className="h-1.5 rounded-full bg-white/15" />
+              <span className="bar-fill h-1.5 rounded-full bg-[#f26a1b]" style={{ animationDelay: "0.6s" }} />
+              <span className="bar-fill h-1.5 rounded-full bg-[#f26a1b]" style={{ animationDelay: "0.75s" }} />
+              <span className="bar-fill h-1.5 rounded-full bg-white/15" style={{ animationDelay: "1.9s" }} />
+              <span className="bar-fill h-1.5 rounded-full bg-white/15" style={{ animationDelay: "2.1s" }} />
             </div>
-            <p className="mt-2.5 font-mono text-[9.5px] uppercase tracking-[0.13em] text-[#8d9297]">
-              Runs 2 / 4 · TUSDC is a test token
-            </p>
+            <p className="mt-2.5 text-[11px] text-[#8d9297]">Runs 2 / 4 · TUSDC is a test token</p>
           </div>
 
           <div className="mt-3 flex items-center gap-3 px-1 pb-1">
             <div className="flex items-center gap-1.5 rounded-full bg-[#1b1c1e] px-2.5 py-2">
-              <span className="h-2 w-2 rounded-full bg-[#f26a1b]" />
+              <span className="led-pulse h-2 w-2 rounded-full bg-[#f26a1b]" />
               <span className="h-2 w-2 rounded-full bg-white/30" />
               <span className="h-2 w-2 rounded-full bg-white/30" />
             </div>
@@ -308,58 +146,104 @@ export default function HomePage() {
           />
 
           <div className="relative z-10 mx-auto max-w-[900px] px-5 text-center">
-            <p className="inline-flex items-center gap-2 rounded-full border border-white/60 bg-white/60 px-3.5 py-1.5 font-mono text-[0.7rem] font-medium uppercase tracking-[0.1em] text-ink backdrop-blur">
-              Set-and-forget orders on Stellar
-            </p>
-            <h1 className="display mt-5 text-[clamp(2.8rem,8.4vw,5.6rem)]">
-              Set the rule.
-              <br />
-              The chain does the rest.
+            <h1 className="display text-[clamp(2.8rem,8.4vw,5.6rem)]">
+              <span className="line-mask">
+                <span className="line-rise">Set the rule.</span>
+              </span>
+              <span className="line-mask">
+                <span className="line-rise line-rise-2">The chain does the rest.</span>
+              </span>
             </h1>
-            <p className="mx-auto mt-6 max-w-[34rem] text-[1.08rem] leading-relaxed text-[#1f3443] sm:text-[1.16rem]">
-              Autopilot runs recurring buys, limit sells, stop-loss and buy-the-dip for XLM. Sign your rule once.
-              An open keeper executes it. Your vault contract checks every condition before funds move.
+            <p className="hero-in hero-in-2 mx-auto mt-6 max-w-[34rem] text-[1.08rem] leading-relaxed text-[#1f3443] sm:text-[1.16rem]">
+              Autopilot runs recurring buys, limit sells, stop-loss and buy-the-dip for XLM. An open keeper
+              executes your rule. Your vault contract checks every condition before funds move.
             </p>
-            <div className="mt-7 flex flex-wrap items-center justify-center gap-3">
+            <div className="hero-in hero-in-3 mt-7 flex flex-wrap items-center justify-center gap-3">
               <ProgressLink href="/app" className={BTN}>
                 Open the app
               </ProgressLink>
-              <a href="#how-it-works" className={BTN_GHOST}>
-                How it works
-              </a>
             </div>
-            <p className="mt-4 font-mono text-[0.7rem] font-medium uppercase tracking-[0.09em] text-[#24506d]">
-              No wallet? View a vault read-only at /app?vault=&lt;C...&gt;
+            <p className="hero-in hero-in-3 mt-5 text-sm text-[#24506d]">
+              No wallet?{" "}
+              <ProgressLink
+                href={`/app?vault=${DEMO_VAULT}`}
+                className="font-medium underline underline-offset-2 hover:text-ink"
+              >
+                Open the demo vault read-only
+              </ProgressLink>
             </p>
           </div>
 
-          <div className="relative mt-10 flex justify-center px-5 pb-12 lg:mt-12 lg:pb-16">
+          <div className="hero-in hero-in-4 relative mt-10 flex justify-center px-5 pb-12 lg:mt-12 lg:pb-16">
             <div className="hill top-[42%]" aria-hidden="true" />
+            {/* Plane circling the device on a dashed route */}
+            <svg
+              className="flight pointer-events-none absolute left-1/2 top-1/2 h-[390px] w-[min(94vw,640px)] -translate-x-1/2 -translate-y-1/2 sm:h-[444px]"
+              viewBox="0 0 600 444"
+              fill="none"
+              aria-hidden="true"
+            >
+              <path
+                d={ORBIT_PATH}
+                stroke="rgba(255,255,255,0.75)"
+                strokeWidth="2"
+                strokeDasharray="2 11"
+                strokeLinecap="round"
+              />
+              <g>
+                <path
+                  d="M0 0 L26 8.5 L0 17 L6.5 8.5 Z"
+                  fill="#fff"
+                  stroke="#f26a1b"
+                  strokeWidth="1.8"
+                  strokeLinejoin="round"
+                />
+                <animateMotion dur="19s" repeatCount="indefinite" rotate="auto" path={ORBIT_PATH} />
+              </g>
+            </svg>
             <Device />
           </div>
         </section>
 
+        {/* Scrolling rule band */}
+        <div className="marquee border-y border-ink bg-ink py-3 text-white">
+          <div className="marquee-track">
+            {[0, 1].map((copy) => (
+              <div
+                key={copy}
+                className="marquee-group flex shrink-0 items-center gap-8 pr-8"
+                aria-hidden={copy === 1 ? "true" : undefined}
+              >
+                {TICKER.map((item) => (
+                  <span
+                    key={item}
+                    className="flex items-center gap-8 whitespace-nowrap text-sm font-semibold tracking-[-0.01em]"
+                  >
+                    {item}
+                    <span className="text-[#f26a1b]" aria-hidden="true">
+                      ✦
+                    </span>
+                  </span>
+                ))}
+              </div>
+            ))}
+          </div>
+        </div>
+
         {/* Order ticket */}
         <section className="mx-auto max-w-[860px] px-5 py-16 sm:py-20">
           <div className="text-center">
-            <p className="label text-quiet">The order ticket</p>
-            <h2 className="display mt-3 text-4xl sm:text-[3.25rem]">One rule, checked on every run.</h2>
+            <h2 className="display text-4xl sm:text-[3.25rem]">One rule, checked on every run.</h2>
             <p className="mx-auto mt-4 max-w-xl text-lg leading-relaxed text-body">
-              A rule is small. A DCA order is an amount, a schedule and a budget. It lives in your vault
-              contract, not in a bot.
+              A DCA order is an amount, a schedule and a budget. It lives in your vault contract, not in a
+              bot.
             </p>
           </div>
 
           <div className="relative mx-auto mt-10 max-w-[720px]">
             <div className="rounded-[26px] border border-white/10 bg-[#0d0d0f] p-6 text-left text-[13px] leading-relaxed text-[#d9dbde] shadow-[0_28px_44px_-30px_rgb(20_40_60/.6)] sm:p-7">
-              <div className="flex items-center justify-between gap-3 font-mono text-[10px] uppercase tracking-[0.16em] text-[#8d9297]">
-                <span>Order #1 · on-chain</span>
-                <span className="flex items-center gap-1.5 text-[#f26a1b]">
-                  <span className="h-1.5 w-1.5 rounded-full bg-[#f26a1b]" />
-                  Active
-                </span>
-              </div>
-              <pre className="mono mt-4 overflow-x-auto whitespace-pre-wrap text-[12.5px] leading-6 text-[#e7e9eb] sm:text-[13.5px]">
+              <p className="text-xs text-[#9aa0a6]">Sample DCA order</p>
+              <pre className="mono mt-3 overflow-x-auto whitespace-pre-wrap text-[12.5px] leading-6 text-[#e7e9eb] sm:text-[13.5px]">
 {`type       recurring buy (DCA)
 pair       TUSDC → XLM
 each run   10 TUSDC
@@ -367,14 +251,6 @@ schedule   every 5 minutes
 budget     40 TUSDC total
 checked    due time · oracle age · slippage floor · real output`}
               </pre>
-            </div>
-            <div className="mt-8 grid grid-cols-3 gap-4 text-center">
-              {STATS.map((s) => (
-                <div key={s.label}>
-                  <p className="num whitespace-nowrap text-[1.3rem] font-semibold tracking-[-0.04em] sm:text-[2.5rem]">{s.value}</p>
-                  <p className="mt-1 text-sm text-quiet">{s.label}</p>
-                </div>
-              ))}
             </div>
             <p className="mt-6 text-center text-sm text-quiet">
               The vault checks every run before any swap. TUSDC is a test token.
@@ -385,35 +261,13 @@ checked    due time · oracle age · slippage floor · real output`}
         {/* Wheel panel */}
         <section id="orders" className="scroll-mt-24 px-3 sm:px-5">
           <div className="card-soft mx-auto max-w-[1080px] px-5 py-14 text-center sm:px-10 sm:py-16">
-            <p className="label text-quiet">Order types</p>
-            <h2 className="display mt-3 text-4xl sm:text-[3.25rem]">One vault. Four rules.</h2>
+            <h2 className="display text-4xl sm:text-[3.25rem]">Every rule lives in your vault.</h2>
             <p className="mx-auto mt-4 max-w-lg text-lg leading-relaxed text-body">
-              Pick the rule that fits. The vault holds the funds and enforces every condition on-chain.
+              Pick a rule. The vault enforces it on-chain.
             </p>
 
             <div className="mt-8">
-              <RuleWheel />
-            </div>
-
-            <div className="mx-auto mt-8 grid max-w-[760px] gap-3 text-left sm:grid-cols-2">
-              {ORDER_TYPES.map((o) => (
-                <div key={o.tag} className="rounded-[20px] border border-white bg-white/80 p-4">
-                  <div className="flex items-center gap-2">
-                    <span className="pill pill-accent">{o.tag}</span>
-                    <h3 className="font-semibold tracking-[-0.02em]">{o.title}</h3>
-                  </div>
-                  <p className="mt-1.5 text-sm leading-relaxed text-body">{o.body}</p>
-                </div>
-              ))}
-            </div>
-
-            <div className="mx-auto mt-10 flex max-w-[560px] flex-col items-center justify-between gap-3 rounded-[24px] border border-line bg-white p-2 pl-5 shadow-[0_10px_30px_-18px_rgb(20_40_60/.3)] sm:flex-row">
-              <p className="text-sm text-body sm:text-left">
-                No wallet? View any vault read-only with its address.
-              </p>
-              <ProgressLink href="/app" className={`${BTN} shrink-0`}>
-                Open the app
-              </ProgressLink>
+              <RulePicker />
             </div>
           </div>
         </section>
@@ -422,12 +276,7 @@ checked    due time · oracle age · slippage floor · real output`}
         <section className="mx-auto max-w-[1080px] px-5 py-16 sm:py-20">
           <div className="grid gap-10 lg:grid-cols-[1fr_1fr] lg:items-center">
             <div>
-              <p className="label text-quiet">Under the hood</p>
-              <h2 className="display mt-3 text-4xl sm:text-[3.25rem]">
-                The vault checks.
-                <br />
-                Not the keeper.
-              </h2>
+              <h2 className="display text-4xl sm:text-[3.25rem]">The vault checks before funds move.</h2>
               <p className="mt-4 max-w-lg text-lg leading-relaxed text-body">
                 The keeper passes only an order ID, a minimum output and the swap route. It cannot pick the
                 recipient, token or amount. The vault owns all of that.
@@ -474,13 +323,10 @@ checked    due time · oracle age · slippage floor · real output`}
         {/* How it works */}
         <section id="how-it-works" className="scroll-mt-24 px-3 sm:px-5">
           <div className="mx-auto max-w-[1080px] rounded-[32px] bg-canvas px-5 py-14 sm:px-10 sm:py-16">
-            <p className="label text-quiet">How it works</p>
-            <h2 className="display mt-3 max-w-2xl text-4xl sm:text-[3.25rem]">
-              Three steps. No bot holds your keys.
-            </h2>
+            <h2 className="display max-w-2xl text-4xl sm:text-[3.25rem]">How it works</h2>
             <div className="mt-10 grid gap-8 md:grid-cols-3 md:gap-6">
               {STEPS.map((step) => (
-                <div key={step.n} className="rounded-[24px] border border-line bg-white p-6">
+                <div key={step.n}>
                   <span className="flex h-9 w-9 items-center justify-center rounded-full bg-ink text-sm font-semibold text-white">
                     {step.n}
                   </span>
@@ -494,11 +340,7 @@ checked    due time · oracle age · slippage floor · real output`}
 
         {/* FAQ */}
         <section id="faq" className="mx-auto max-w-[860px] scroll-mt-24 px-5 py-16 sm:py-20">
-          <p className="label text-quiet">FAQ</p>
-          <h2 className="display mt-3 text-4xl sm:text-[3.25rem]">Questions</h2>
-          <p className="mt-4 max-w-md text-lg leading-relaxed text-body">
-            Testnet limits and rules, without fine print.
-          </p>
+          <h2 className="display text-4xl sm:text-[3.25rem]">Questions</h2>
 
           <div className="mt-8 space-y-2.5">
             {FAQ.map((item, i) => (
@@ -546,9 +388,7 @@ checked    due time · oracle age · slippage floor · real output`}
             <p className="font-semibold tracking-[-0.03em]">Autopilot</p>
             <p className="mt-0.5 text-sm text-quiet">Set-and-forget orders on Stellar testnet. Test funds only.</p>
           </div>
-          <p className="font-mono text-[0.68rem] uppercase tracking-[0.1em] text-quiet">
-            Stellar Hacks: Full Orbit · MIT License
-          </p>
+          <p className="text-sm text-quiet">Stellar Hacks: Full Orbit · MIT License</p>
         </div>
       </footer>
     </div>

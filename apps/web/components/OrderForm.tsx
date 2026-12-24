@@ -174,8 +174,7 @@ export default function OrderForm({
 
   return (
     <section className={CARD}>
-      <p className="label text-quiet">New order</p>
-      <h2 className="display mt-2 text-3xl">Create an order</h2>
+      <h2 className="display text-3xl">Create an order</h2>
       <p className="mt-3 text-sm leading-relaxed text-body">
         Demo size: 5–20 XLM. Slippage is capped at 2% by the vault. TUSDC is a test token.
       </p>
@@ -293,7 +292,14 @@ export default function OrderForm({
         ) : null}
 
         <button type="submit" className={BTN} disabled={disabled || busy}>
-          {busy ? "Waiting for wallet…" : `Create ${info.short.toLowerCase()} order`}
+          {busy ? (
+            <>
+              <span className="spinner" aria-hidden="true" />
+              Waiting for wallet…
+            </>
+          ) : (
+            `Create ${info.short.toLowerCase()} order`
+          )}
         </button>
       </form>
     </section>

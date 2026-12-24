@@ -81,12 +81,11 @@
   }
 
   .label {
-    font-family: var(--font-geist-mono), ui-monospace, SFMono-Regular, Menlo, monospace;
-    font-size: 0.6875rem;
+    font-family: var(--font-geist-sans), ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+    font-size: 0.8125rem;
     font-weight: 500;
-    letter-spacing: 0.1em;
-    line-height: 1.5;
-    text-transform: uppercase;
+    letter-spacing: 0;
+    line-height: 1.4;
   }
 
   /* Cards */
@@ -212,12 +211,10 @@
     gap: 0.3rem;
     border-radius: 999px;
     padding: 0.16rem 0.55rem;
-    font-family: var(--font-geist-mono), ui-monospace, SFMono-Regular, Menlo, monospace;
-    font-size: 0.65rem;
+    font-family: var(--font-geist-sans), ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+    font-size: 0.72rem;
     font-weight: 500;
-    letter-spacing: 0.05em;
-    line-height: 1.55;
-    text-transform: uppercase;
+    line-height: 1.5;
     white-space: nowrap;
   }
 
@@ -244,11 +241,6 @@
   .pill-neutral {
     background: var(--canvas);
     color: var(--body);
-  }
-
-  .pill-accent {
-    background: #ffe9db;
-    color: #a8420b;
   }
 
   /* FAQ */
@@ -297,11 +289,166 @@
     animation: float 7s ease-in-out infinite;
   }
 
+  /* Hero entrance and result messages */
+  .hero-in {
+    animation: hero-in 0.7s cubic-bezier(0.2, 0.7, 0.2, 1) both;
+  }
+
+  .hero-in-2 {
+    animation-delay: 0.22s;
+  }
+
+  .hero-in-3 {
+    animation-delay: 0.32s;
+  }
+
+  .hero-in-4 {
+    animation-delay: 0.42s;
+  }
+
+  .feedback-in {
+    animation: feedback-in 0.22s ease-out both;
+  }
+
+  .line-mask {
+    display: block;
+    overflow: hidden;
+  }
+
+  .line-rise {
+    display: inline-block;
+    animation: rise 0.9s cubic-bezier(0.2, 0.8, 0.2, 1) both;
+  }
+
+  .line-rise-2 {
+    animation-delay: 0.1s;
+  }
+
+  .flight {
+    opacity: 0.75;
+  }
+
+  /* Scrolling rule band */
+  .marquee {
+    overflow: hidden;
+  }
+
+  .marquee-track {
+    display: flex;
+    width: max-content;
+    animation: marquee 32s linear infinite;
+  }
+
+  .marquee:hover .marquee-track {
+    animation-play-state: paused;
+  }
+
+  /* Device motion */
+  .bar-fill {
+    transform-origin: left center;
+    animation: bar-fill 0.6s cubic-bezier(0.2, 0.8, 0.2, 1) both;
+  }
+
+  .led-pulse {
+    animation: led-pulse 2.4s ease-in-out infinite;
+  }
+
+  .device-tilt {
+    transition: transform 0.45s cubic-bezier(0.2, 0.8, 0.2, 1);
+  }
+
+  .device-tilt:hover {
+    transform: rotate(-1.5deg) scale(1.015);
+  }
+
+  /* Rule wheel */
+  .rule-wedge {
+    cursor: pointer;
+    outline: none;
+  }
+
+  .rule-wedge-fill,
+  .rule-wedge-text {
+    transition: fill 0.45s ease;
+  }
+
+  .rule-wedge:focus-visible path {
+    stroke: #3d9ad0;
+    stroke-width: 3;
+  }
+
+  .rule-center-text {
+    animation: center-in 0.35s ease both;
+  }
+
+  .wheel-pointer {
+    animation: pointer-bob 2.4s ease-in-out infinite;
+  }
+
+  .rule-card {
+    transition:
+      transform 0.2s ease,
+      background-color 0.2s ease,
+      border-color 0.2s ease,
+      box-shadow 0.2s ease;
+  }
+
+  .rule-card:hover {
+    transform: translateY(-2px);
+  }
+
+  /* Dashboard motion */
+  .page-in {
+    animation: fade-up 0.5s cubic-bezier(0.2, 0.8, 0.2, 1) both;
+  }
+
+  .row-in {
+    animation: fade-up 0.4s cubic-bezier(0.2, 0.8, 0.2, 1) both;
+  }
+
+  .value-pop {
+    animation: value-pop 0.35s ease-out both;
+  }
+
+  .live-dot {
+    display: inline-block;
+    width: 7px;
+    height: 7px;
+    border-radius: 999px;
+    background: #1b8a5a;
+    animation: live-pulse 2.2s ease-out infinite;
+  }
+
+  .live-dot-stale {
+    background: #b8862f;
+    animation: none;
+  }
+
+  .live-dot-idle {
+    background: #cfd3d6;
+    animation: none;
+  }
+
+  .spinner {
+    display: inline-block;
+    width: 0.8rem;
+    height: 0.8rem;
+    border: 2px solid currentColor;
+    border-right-color: transparent;
+    border-radius: 999px;
+    animation: spin 0.7s linear infinite;
+  }
+
+  .faq-item[open] p {
+    animation: faq-in 0.25s ease-out both;
+  }
+
   /* Loading */
   .skeleton {
-    background: #e8eaeb;
+    background: linear-gradient(90deg, #e8eaeb 25%, #f3f4f4 50%, #e8eaeb 75%);
+    background-size: 200% 100%;
     border-radius: 12px;
-    animation: skeleton-pulse 1.2s steps(2, end) infinite;
+    animation: shimmer 1.5s linear infinite;
   }
 
   .runner-track {
@@ -332,9 +479,12 @@
   }
 }
 
-@keyframes skeleton-pulse {
-  50% {
-    opacity: 0.45;
+@keyframes shimmer {
+  from {
+    background-position: 200% 0;
+  }
+  to {
+    background-position: -200% 0;
   }
 }
 
@@ -350,6 +500,132 @@
 @keyframes float {
   50% {
     transform: translateY(-8px);
+  }
+}
+
+@keyframes hero-in {
+  from {
+    opacity: 0;
+    transform: translateY(18px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@keyframes feedback-in {
+  from {
+    opacity: 0;
+    transform: translateY(-6px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@keyframes rise {
+  from {
+    opacity: 0;
+    transform: translateY(105%);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@keyframes marquee {
+  to {
+    transform: translateX(-50%);
+  }
+}
+
+@keyframes bar-fill {
+  from {
+    transform: scaleX(0);
+  }
+  to {
+    transform: scaleX(1);
+  }
+}
+
+@keyframes led-pulse {
+  0%,
+  100% {
+    box-shadow: 0 0 0 0 rgb(242 106 27 / 0.5);
+  }
+  50% {
+    box-shadow: 0 0 0 5px rgb(242 106 27 / 0);
+  }
+}
+
+@keyframes live-pulse {
+  0% {
+    box-shadow: 0 0 0 0 rgb(27 138 90 / 0.5);
+  }
+  70%,
+  100% {
+    box-shadow: 0 0 0 6px rgb(27 138 90 / 0);
+  }
+}
+
+@keyframes value-pop {
+  from {
+    opacity: 0.35;
+    transform: translateY(4px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@keyframes fade-up {
+  from {
+    opacity: 0;
+    transform: translateY(10px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@keyframes center-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes pointer-bob {
+  0%,
+  100% {
+    transform: translateY(0);
+  }
+  50% {
+    transform: translateY(3px);
+  }
+}
+
+@keyframes spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@keyframes faq-in {
+  from {
+    opacity: 0;
+    transform: translateY(-4px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
   }
 }
 
@@ -398,8 +674,49 @@
   .loadbar,
   .loadbar-done,
   .cloud,
-  .float {
+  .float,
+  .hero-in,
+  .feedback-in,
+  .line-rise,
+  .marquee-track,
+  .bar-fill,
+  .led-pulse,
+  .rule-center-text,
+  .wheel-pointer,
+  .page-in,
+  .row-in,
+  .value-pop,
+  .live-dot,
+  .spinner,
+  .faq-item[open] p {
     animation: none;
+  }
+
+  .flight {
+    display: none;
+  }
+
+  .device-tilt:hover,
+  .rule-card:hover {
+    transform: none;
+  }
+
+  .rule-wheel,
+  .rule-wedge-label {
+    transition: none !important;
+  }
+
+  .marquee {
+    overflow: visible;
+  }
+
+  .marquee-track {
+    width: auto;
+    flex-wrap: wrap;
+  }
+
+  .marquee-group[aria-hidden="true"] {
+    display: none;
   }
 
   .runner {
