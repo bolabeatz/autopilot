@@ -2,6 +2,7 @@ import ProgressLink from "@/components/ProgressLink";
 import NetworkBadge from "@/components/NetworkBadge";
 import SiteHeader from "@/components/SiteHeader";
 import RulePicker from "@/components/RulePicker";
+import MarqueeTicker from "@/components/MarqueeTicker";
 import { DEMO_VAULT } from "@/lib/format";
 import { BTN } from "@/lib/ui";
 
@@ -132,7 +133,7 @@ export default function HomePage() {
         </nav>
       </SiteHeader>
 
-      <main>
+      <main id="main-content">
         {/* Hero */}
         <section className="sky relative -mt-[72px] overflow-hidden pt-24 lg:pt-28">
           <div className="cloud left-[4%] top-[13%] h-16 w-[24vw]" aria-hidden="true" />
@@ -163,7 +164,7 @@ export default function HomePage() {
                 Open the app
               </ProgressLink>
             </div>
-            <p className="hero-in hero-in-3 mt-5 text-sm text-[#24506d]">
+            <p className="hero-in hero-in-3 mt-5 text-sm text-[#1f3443]">
               No wallet?{" "}
               <ProgressLink
                 href={`/app?vault=${DEMO_VAULT}`}
@@ -206,29 +207,7 @@ export default function HomePage() {
         </section>
 
         {/* Scrolling rule band */}
-        <div className="marquee border-y border-ink bg-ink py-3 text-white">
-          <div className="marquee-track">
-            {[0, 1].map((copy) => (
-              <div
-                key={copy}
-                className="marquee-group flex shrink-0 items-center gap-8 pr-8"
-                aria-hidden={copy === 1 ? "true" : undefined}
-              >
-                {TICKER.map((item) => (
-                  <span
-                    key={item}
-                    className="flex items-center gap-8 whitespace-nowrap text-sm font-semibold tracking-[-0.01em]"
-                  >
-                    {item}
-                    <span className="text-[#f26a1b]" aria-hidden="true">
-                      ✦
-                    </span>
-                  </span>
-                ))}
-              </div>
-            ))}
-          </div>
-        </div>
+        <MarqueeTicker items={TICKER} />
 
         {/* Order ticket */}
         <section className="mx-auto max-w-[860px] px-5 py-16 sm:py-20">

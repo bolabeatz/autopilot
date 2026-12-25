@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { BTN_GHOST_SM } from "@/lib/ui";
 
 const TYPES = [
   {
@@ -67,13 +68,14 @@ export default function RulePicker() {
   const [active, setActive] = useState(0);
   const [paused, setPaused] = useState(false);
   const [locked, setLocked] = useState(false);
+  const [userPaused, setUserPaused] = useState(false);
 
   useEffect(() => {
-    if (paused || locked) return;
+    if (paused || locked || userPaused) return;
     if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
     const timer = setInterval(() => setActive((a) => (a + 1) % TYPES.length), 2600);
     return () => clearInterval(timer);
-  }, [paused, locked]);
+  }, [paused, locked, userPaused]);
 
   function select(index: number) {
     setActive(index);
@@ -196,6 +198,12 @@ export default function RulePicker() {
 
         <path className="wheel-pointer" d="M200 8 L194 19 L206 19 Z" fill="#161616" />
       </svg>
+
+      <div className="motion-pause mt-5 flex justify-center">
+        <button type="button" className={BTN_GHOST_SM} onClick={() => setUserPaused((p) => !p)}>
+          {userPaused ? "Play auto-advance" : "Pause auto-advance"}
+        </button>
+      </div>
 
       <div className="mx-auto mt-8 grid max-w-[760px] gap-3 text-left sm:grid-cols-2">
         {TYPES.map((t, i) => (
