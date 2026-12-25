@@ -27,7 +27,7 @@ Keep `npm run demo` running. In a second terminal:
 
 ```bash
 cd autopilot
-npm run doctor              # expect: all 10 checks passed; exit 0
+npm run doctor              # expect: all 9 checks passed; exit 0
 ```
 
 Then open the live web app while `npm run demo` runs:
@@ -36,7 +36,7 @@ Then open the live web app while `npm run demo` runs:
 - Dashboard: http://localhost:3000/app (connect a testnet wallet to create a vault and orders)
 - Read-only dashboard, no wallet: http://localhost:3000/app?vault=CBEPERGQ4PUIPGLZWGKE7EMWCE4PF5YBMH6J4SQSDTGQYKOT2FV6UYME
 
-`doctor` needs the funded keeper key that `npm run demo` writes to `.env`. With the empty keys from `.env.example`, `doctor` fails its factory, oracle and keeper checks. If the Reflector feed is older than 300 s, wait for the next update and run `npm run doctor` again.
+`doctor` needs the funded keeper key that `npm run demo` writes to `.env`. With the empty keys from `.env.example`, `doctor` fails four checks: factory deployed, factory config, oracle feed, and keeper funded. If the Reflector feed is older than 300 s, wait for the next update and run `npm run doctor` again.
 
 Exact evidence links:
 
@@ -145,7 +145,7 @@ npm run doctor              # health checks; exit 1 on failure
 
 `npm run demo` prints the URL, starts the Next.js app and the keeper loop together, and stops both on Ctrl+C. If `KEEPER_SECRET` is missing, the demo script (testnet only) generates a key, saves it in `.env`, and funds it with Friendbot.
 
-Run `npm run demo` before `npm run doctor` on a fresh clone. `doctor` needs a funded account to simulate from: `KEEPER_SECRET` or `DEPLOY_SECRET` must be set in `.env`. With the empty keys from `.env.example`, `doctor` fails its factory, oracle and keeper checks. After `npm run demo` has created and funded `KEEPER_SECRET`, `doctor` passes. The oracle check can also fail for a short time when the Reflector feed is older than 300 s; rerun `npm run doctor` after the next feed update.
+Run `npm run demo` before `npm run doctor` on a fresh clone. `doctor` needs a funded account to simulate from: `KEEPER_SECRET` or `DEPLOY_SECRET` must be set in `.env`. With the empty keys from `.env.example`, `doctor` fails four checks: factory deployed, factory config, oracle feed, and keeper funded. After `npm run demo` has created and funded `KEEPER_SECRET`, `doctor` passes with 9 checks. The oracle check can also fail for a short time when the Reflector feed is older than 300 s; rerun `npm run doctor` after the next feed update.
 
 Only after a testnet reset (needs `DEPLOY_SECRET` and `ADMIN_SECRET` in `.env`):
 
