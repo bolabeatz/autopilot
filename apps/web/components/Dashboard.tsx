@@ -275,7 +275,7 @@ export default function Dashboard({ vaultParam }: { vaultParam: string | null })
         </div>
       </SiteHeader>
 
-      <main className="page-in mx-auto max-w-[1120px] px-5 pb-20 pt-10 sm:px-6 sm:pt-12">
+      <main id="main-content" className="page-in mx-auto max-w-[1120px] px-5 pb-20 pt-10 sm:px-6 sm:pt-12">
         <div className="mb-8 flex flex-wrap items-start justify-between gap-4">
           <div className="max-w-2xl">
             <h1 className="display text-4xl sm:text-5xl">{viewingOther ? "Read-only vault" : "Your vault"}</h1>

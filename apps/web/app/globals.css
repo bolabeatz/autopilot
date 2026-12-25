@@ -14,6 +14,9 @@
   --warn-wash: #fff3df;
   --info: #1f5f9e;
   --info-wash: #e6f1fb;
+  --focus: #1f5f9e;
+  /* Works on both the light and the dark wheel wedge fill. */
+  --focus-wheel: #b8470a;
 }
 
 @theme inline {
@@ -63,7 +66,7 @@
   summary:focus-visible,
   input:focus-visible,
   select:focus-visible {
-    outline: 3px solid rgba(61, 154, 208, 0.55);
+    outline: 3px solid var(--focus);
     outline-offset: 2px;
   }
 }
@@ -184,7 +187,7 @@
   }
 
   .field::placeholder {
-    color: #9aa0a6;
+    color: #6b7075;
   }
 
   .field:hover {
@@ -195,6 +198,11 @@
     outline: none;
     border-color: var(--ink);
     box-shadow: 0 0 0 3px rgb(22 22 22 / 0.08);
+  }
+
+  .field:focus-visible {
+    outline: 3px solid var(--focus);
+    outline-offset: 2px;
   }
 
   select.field {
@@ -339,7 +347,8 @@
     animation: marquee 32s linear infinite;
   }
 
-  .marquee:hover .marquee-track {
+  .marquee:hover .marquee-track,
+  .marquee-track.marquee-paused {
     animation-play-state: paused;
   }
 
@@ -372,9 +381,9 @@
     transition: fill 0.45s ease;
   }
 
-  .rule-wedge:focus-visible path {
-    stroke: #3d9ad0;
-    stroke-width: 3;
+  .rule-wedge:focus-visible .rule-wedge-fill {
+    stroke: var(--focus-wheel);
+    stroke-width: 3.5px;
   }
 
   .rule-center-text {
@@ -701,9 +710,19 @@
     transform: none;
   }
 
+  html {
+    scroll-behavior: auto;
+  }
+
   .rule-wheel,
-  .rule-wedge-label {
+  .rule-wedge-label,
+  .rule-wedge-fill,
+  .rule-wedge-text {
     transition: none !important;
+  }
+
+  .motion-pause {
+    display: none;
   }
 
   .marquee {
