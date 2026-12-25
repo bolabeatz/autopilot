@@ -1,4 +1,5 @@
 import { timingSafeEqual } from "node:crypto";
+import { existsSync } from "node:fs";
 import { config as loadDotenv } from "dotenv";
 import { resolve } from "node:path";
 import { Keypair, rpc } from "@stellar/stellar-sdk";
@@ -11,7 +12,22 @@ import {
 import { openDb, type Db } from "@autopilot/keeper/db";
 import type { ChainCtx } from "@autopilot/keeper/chain";
 
-export const repoRoot = resolve(process.cwd(), "../..");
+/**
+ * Local `next start` runs from apps/web, two levels below the repo root.
+ * A bundled serverless function runs from the bundle root, where the traced
+ * deployments/testnet.json sits next to the bundle. Pick the first location
+ * that holds the file; if none does, keep the local path so the read fails.
+ */
+function findRepoRoot(): string {
+  const cwd = process.cwd();
+  const local = resolve(cwd, "../..");
+  for (const dir of [local, cwd]) {
+    if (existsSync(resolve(dir, "deployments/testnet.json"))) return dir;
+  }
+  return local;
+}
+
+export const repoRoot = findRepoRoot();
 loadDotenv({ path: resolve(repoRoot, ".env") });
 
 export function dataDir(): string {
