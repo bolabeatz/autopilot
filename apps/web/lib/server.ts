@@ -119,14 +119,17 @@ export function getChain(deployment: Deployment): ChainCtx {
 
 /**
  * Demo-only endpoints (`/api/demo-token`, `/api/faucet`, `/api/keeper/tick`) run in the local demo.
- * They fail closed on Vercel (`VERCEL=1`) unless `DEMO_ENDPOINTS=1` is set on purpose.
- * `DEMO_ENDPOINTS=0` turns them off anywhere; unset means on locally and off on Vercel.
+ * They fail closed on a public host unless `DEMO_ENDPOINTS=1` is set on purpose: Vercel sets
+ * `VERCEL=1`; Netlify sets `NETLIFY=true` during build and `SITE_ID` at runtime.
+ * `DEMO_ENDPOINTS=0` turns them off anywhere; unset means on locally (including `netlify dev`)
+ * and off on a hosted builder.
  */
 export function demoEndpointsEnabled(): boolean {
   const flag = process.env.DEMO_ENDPOINTS;
   if (flag === "0") return false;
   if (flag === "1") return true;
-  return process.env.VERCEL !== "1";
+  if (process.env.NETLIFY_DEV === "true") return true;
+  return process.env.VERCEL !== "1" && process.env.NETLIFY !== "true" && !process.env.SITE_ID;
 }
 
 /** Demo token for the local faucet and keeper routes. `npm run demo` generates it into `.env`. */
