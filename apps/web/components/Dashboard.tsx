@@ -56,6 +56,8 @@ export default function Dashboard({ vaultParam }: { vaultParam: string | null })
   const [busy, setBusy] = useState<string | null>(null);
   const [tick, setTick] = useState<TickResponse | null>(null);
   const [demoToken, setDemoToken] = useState<string | null>(null);
+  const [demoOff, setDemoOff] = useState(false);
+  const [demoReady, setDemoReady] = useState(false);
   const [depositAmount, setDepositAmount] = useState("10");
   const [depositAsset, setDepositAsset] = useState<"xlm" | "quote">("quote");
 
@@ -65,10 +67,18 @@ export default function Dashboard({ vaultParam }: { vaultParam: string | null })
   }, []);
 
   // The faucet and "Run keeper now" need the demo token; the server only gives it to this page.
+  // A public host turns these demo endpoints off and answers `{ enabled: false }`.
   useEffect(() => {
-    getJson<{ token: string }>("/api/demo-token")
-      .then((res) => setDemoToken(res.token))
-      .catch(() => setDemoToken(null));
+    getJson<{ enabled?: boolean; token?: string | null }>("/api/demo-token")
+      .then((res) => {
+        setDemoToken(res.token ?? null);
+        setDemoOff(res.enabled === false);
+        setDemoReady(true);
+      })
+      .catch(() => {
+        setDemoToken(null);
+        setDemoReady(true);
+      });
   }, []);
 
   useEffect(() => {
@@ -198,6 +208,8 @@ export default function Dashboard({ vaultParam }: { vaultParam: string | null })
     });
   }
 
+  // Hide the demo buttons until the server says the demo endpoints are on.
+  const showDemoButtons = demoReady && !demoOff;
   const isOwner = Boolean(address && state?.owner && state.owner === address);
   const viewingOther = Boolean(selectedVault) && (!address || Boolean(state?.owner && state.owner !== address));
   const xlm = state?.config?.xlm ?? "";
@@ -209,18 +221,22 @@ export default function Dashboard({ vaultParam }: { vaultParam: string | null })
     <div className="inset p-4">
       <p className="label text-quiet">Test funds · testnet only</p>
       <p className="mt-2 text-xs leading-relaxed text-quiet">
-        Get test XLM first to create a vault. TUSDC is a test token with no value. A wallet needs the TUSDC
-        trustline before it can hold TUSDC. The demo faucet needs the demo token that `npm run demo` creates.
+        {demoOff
+          ? "The demo faucet is off on this public host. Run the local judge quickstart (npm run demo) to mint test funds."
+          : "Get test XLM first to create a vault. The demo faucet needs the demo token that npm run demo creates."}{" "}
+        TUSDC is a test token with no value. A wallet needs the TUSDC trustline before it can hold TUSDC.
       </p>
       <div className="mt-3 flex flex-wrap gap-2">
-        <button
-          type="button"
-          className={BTN_GHOST_SM}
-          disabled={busy !== null}
-          onClick={() => void faucet("xlm")}
-        >
-          Get test XLM (Friendbot)
-        </button>
+        {showDemoButtons ? (
+          <button
+            type="button"
+            className={BTN_GHOST_SM}
+            disabled={busy !== null}
+            onClick={() => void faucet("xlm")}
+          >
+            Get test XLM (Friendbot)
+          </button>
+        ) : null}
         <button
           type="button"
           className={BTN_GHOST_SM}
@@ -231,14 +247,16 @@ export default function Dashboard({ vaultParam }: { vaultParam: string | null })
         >
           Add {quoteCode} trustline
         </button>
-        <button
-          type="button"
-          className={BTN_GHOST_SM}
-          disabled={busy !== null}
-          onClick={() => void faucet("tusdc")}
-        >
-          Get 500 test {quoteCode}
-        </button>
+        {showDemoButtons ? (
+          <button
+            type="button"
+            className={BTN_GHOST_SM}
+            disabled={busy !== null}
+            onClick={() => void faucet("tusdc")}
+          >
+            Get 500 test {quoteCode}
+          </button>
+        ) : null}
       </div>
     </div>
   );
@@ -259,7 +277,7 @@ export default function Dashboard({ vaultParam }: { vaultParam: string | null })
               Questions
             </ProgressLink>
           </div>
-          {state?.vault ? (
+          {state?.vault && showDemoButtons ? (
             <button type="button" className={BTN_GHOST_SM} onClick={() => void runKeeper()} disabled={busy !== null}>
               {busy === "Run keeper" ? (
                 <>
@@ -559,7 +577,9 @@ export default function Dashboard({ vaultParam }: { vaultParam: string | null })
 
                 {isOwner && BigInt(state.balances.xlm) === 0n && BigInt(state.balances.quote) === 0n ? (
                   <p className="mt-4 rounded-[16px] bg-canvas px-4 py-3 text-sm text-body">
-                    This vault is empty. Get test funds below, then deposit them into your vault.
+                    {demoOff
+                      ? "This vault is empty. Deposit funds into it."
+                      : "This vault is empty. Get test funds below, then deposit them into your vault."}
                   </p>
                 ) : null}
 

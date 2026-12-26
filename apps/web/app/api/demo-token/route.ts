@@ -1,4 +1,4 @@
-import { demoToken, errorMessage } from "@/lib/server";
+import { demoEndpointsEnabled, demoToken, errorMessage } from "@/lib/server";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -6,10 +6,14 @@ export const dynamic = "force-dynamic";
 /**
  * Give the local dashboard the demo token for the faucet and "Run keeper now" buttons.
  * Only answers the dashboard page itself (same-origin browser request); the token is
- * never returned to cross-site callers.
+ * never returned to cross-site callers. On a public host the demo endpoints are off
+ * by default and this route answers `{ enabled: false, token: null }`.
  */
 export async function GET(req: Request) {
   try {
+    if (!demoEndpointsEnabled()) {
+      return Response.json({ enabled: false, token: null });
+    }
     const token = demoToken();
     if (!token) {
       return Response.json(
@@ -30,7 +34,7 @@ export async function GET(req: Request) {
     if (!sameOrigin) {
       return Response.json({ error: "demo token is available to the local dashboard only" }, { status: 403 });
     }
-    return Response.json({ token });
+    return Response.json({ enabled: true, token });
   } catch (err) {
     return Response.json({ error: errorMessage(err) }, { status: 500 });
   }

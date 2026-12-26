@@ -3,6 +3,7 @@ import { Address, Keypair, nativeToScVal } from "@stellar/stellar-sdk";
 import { buildInvoke, FRIENDBOT_URL, submitSigned } from "@autopilot/sdk";
 import {
   adminSecret,
+  demoEndpointsEnabled,
   errorMessage,
   getDeployment,
   getServer,
@@ -36,6 +37,12 @@ const faucetState: FaucetState = (faucetStore.__autopilotFaucet ??= {
 
 /** Testnet-only demo faucet: Friendbot XLM for fees, or mint test TUSDC as the issuer. */
 export async function POST(req: Request) {
+  if (!demoEndpointsEnabled()) {
+    return Response.json(
+      { error: "demo endpoints are off on this host (public host or DEMO_ENDPOINTS=0)" },
+      { status: 403 },
+    );
+  }
   if (!isDemoRequest(req)) {
     return Response.json(
       {
