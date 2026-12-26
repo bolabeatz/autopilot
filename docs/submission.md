@@ -3,7 +3,7 @@
 Fill the two placeholders below before you submit. Deadline: Dec 29, 2026, 20:00 UTC.
 
 - Demo video: `TBD (record with docs/demo-script.md, about 3 minutes)`
-- Public app URL: `TBD (add after the Vercel deploy, see docs/deploy-vercel.md)`
+- Public app URL: `TBD (add after the Netlify deploy, see docs/deploy-netlify.md)`
 
 ## Project name
 
