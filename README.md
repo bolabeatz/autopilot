@@ -43,6 +43,8 @@ The same app is live on Netlify (public host, no setup):
 
 The public host runs a background keeper every minute (Netlify scheduled function `netlify/functions/keeper-tick.mts`). It calls `/api/keeper/tick` with the shared `KEEPER_TICK_TOKEN` and finds vaults from the factory. The demo faucet and "Run keeper now" are off there. Locally, `npm run demo` or `npm run keeper` runs the keeper loop every 15 s.
 
+The Netlify site is linked to this GitHub repo (`bolabeatz/autopilot`, branch `main`): a push to `main` starts a build and deploy, and the site is public (no Netlify login). On 2026-12-26 the scheduled keeper answered HTTP 200 each minute and found the 3 factory vaults, but no order has been filled on the public host yet, because those vaults have no active orders. The fills in `docs/evidence.md` come from the local keeper. `/api/health` on the public host answers `ok: true`.
+
 `doctor` needs the funded keeper key that `npm run demo` writes to `.env`. With the empty keys from `.env.example`, `doctor` fails four checks: factory deployed, factory config, oracle feed, and keeper funded. If the Reflector feed is older than 300 s, wait for the next update and run `npm run doctor` again.
 
 Exact evidence links:
@@ -258,7 +260,7 @@ Our responses (details in [`docs/testnet-liquidity.md`](docs/testnet-liquidity.m
 - SQLite is a cache. Deleting `data/autopilot.db` loses keeper attempt history (not funds); `npm run deploy` + `npm run seed` are needed after a testnet reset.
 - The keeper soft-caps sell-XLM orders at `DEMO_MAX_ORDER_XLM` (default 20 XLM). This is a demo guard, not a product limit.
 - A Vercel deploy has no background keeper, and the demo faucet, "Run keeper now" and demo token are off on a public host by default (`DEMO_ENDPOINTS=1` turns them on). The Netlify deploy in this repo sets `KEEPER_TICK_TOKEN`, so the Netlify scheduled function in `netlify/functions/keeper-tick.mts` runs `/api/keeper/tick` every minute. The keeper runs locally with `npm run demo` or `npm run keeper`.
-- On Netlify the keeper's SQLite cache and vault list live in `/tmp` per instance. Each tick reads vaults again from the factory salt list, so a cold start finds them, but attempt history in the dashboard can be empty on a new instance. The scheduled keeper runs once a minute, not every 15 s.
+- On Netlify the keeper's SQLite cache and vault list live in `/tmp` per instance. Each tick reads vaults again from the factory salt list, so a cold start finds them, but attempt history in the dashboard can be empty when a new instance starts. It is empty for the demo vault on the public host. The chain still shows the 4 finished orders of the demo vault. The scheduled keeper runs once a minute, not every 15 s.
 
 ---
 

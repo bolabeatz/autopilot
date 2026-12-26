@@ -1,6 +1,6 @@
 # DoraHacks submission draft
 
-Fill the two placeholders below before you submit. Deadline: Dec 29, 2026, 20:00 UTC.
+One placeholder is left: the demo video link. The public app URL is live. Deadline: Dec 29, 2026, 20:00 UTC.
 
 - Demo video: `TBD (record with docs/demo-script.md, about 3 minutes)`
 - Public app URL: https://autopilot-stellar.netlify.app (read-only demo vault: https://autopilot-stellar.netlify.app/app?vault=CBEPERGQ4PUIPGLZWGKE7EMWCE4PF5YBMH6J4SQSDTGQYKOT2FV6UYME)
@@ -26,7 +26,9 @@ The web app shows oracle and pool prices, order previews, order lists, keeper at
 - Factory, vault, TUSDC test token (SAC), Aquarius demo pool and Reflector oracle are deployed on Stellar testnet.
 - Real tx hashes in `docs/evidence.md`: factory deploy, vault creation with the web app, deposits, DCA fill, buy-the-dip fill, limit sell fill, stop-loss fill, cancel, pause/resume and withdraw. `npm run verify` checks each hash and contract address against testnet.
 - The keeper executed fills with no manual call.
-- The public Netlify host runs a background keeper every minute: a Netlify scheduled function calls `/api/keeper/tick` with a shared token. It finds vaults from the factory contract and fills due orders.
+- The public Netlify host runs a background keeper every minute: a Netlify scheduled function calls `/api/keeper/tick` with a shared token. On 2026-12-26 the tick answered HTTP 200 each minute and found the 3 vaults from the factory contract. No order has been filled on the public host yet, because the 3 vaults have no active orders. The fills in `docs/evidence.md` come from the local keeper.
+- The Netlify site is linked to GitHub: a push to `main` builds and deploys it. The site is public (no Netlify login).
+- The read-only demo vault `CBEPERG…6UYME` shows 4 orders from the last end-to-end run on 2026-12-23: DCA #1 (cancelled after one fill), buy-the-dip #2, limit sell #3 and stop-loss #4 (all filled by the keeper). Its balances are 0 after the withdraw.
 - A judge can run `npm run demo` and `npm run doctor` (9 of 9 checks) with no secrets, then open the dashboard.
 
 ## What is test-only and what is not built
@@ -37,9 +39,12 @@ The web app shows oracle and pool prices, order previews, order lists, keeper at
 - The keeper holds no funds; it pays only network fees.
 - Not built: passkey accounts, delegated auth, a second venue, an event indexer.
 - The public Netlify host has a background keeper (once a minute). The demo faucet and "Run keeper now" are off there. A Vercel deploy has no background keeper.
+- On the public host, keeper attempt history lives in `/tmp` (one cache per instance). The keeper attempts table for the demo vault is empty there, but the chain shows the 4 finished orders.
 
 ## Links
 
 - Repo: https://github.com/bolabeatz/autopilot
+- Live app: https://autopilot-stellar.netlify.app
+- Read-only demo vault: https://autopilot-stellar.netlify.app/app?vault=CBEPERGQ4PUIPGLZWGKE7EMWCE4PF5YBMH6J4SQSDTGQYKOT2FV6UYME
 - Proof log: `docs/evidence.md`
 - Recording script: `docs/demo-script.md`
