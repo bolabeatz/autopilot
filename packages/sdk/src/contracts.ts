@@ -351,6 +351,23 @@ export async function listOrders(
   return raw.map(decodeOrder);
 }
 
+/** Salt the factory will use for its next vault. Every salt below it is a deployed vault. */
+export async function factoryNextSalt(
+  server: rpc.Server,
+  networkPassphrase: string,
+  source: string,
+  factory: string,
+): Promise<number> {
+  const raw = await simulateView<bigint | number | string>(
+    server,
+    networkPassphrase,
+    source,
+    factory,
+    "next_salt",
+  );
+  return Number(raw);
+}
+
 export async function nextOrderId(
   server: rpc.Server,
   networkPassphrase: string,

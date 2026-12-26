@@ -149,7 +149,7 @@ Do not run the full e2e for a typo fix. Do run it before calling the MVP done.
 ## 12. Never do
 
 - Never add a second pair, mainnet, fees, tokens, points, referrals, or social features.
-- Never add Postgres, Redis, Docker, a queue, or cloud functions.
+- Never add Postgres, Redis, Docker, a queue, or cloud functions. Exception: the single Netlify scheduled function `netlify/functions/keeper-tick.mts` calls `/api/keeper/tick` every minute to run the public host's background keeper (user request, 2026-12-26).
 - Never commit `.env`, keys, `data/`, `target/`, `.next/`, `node_modules/`.
 - Never claim "audited", "mainnet-ready", "non-custodial smart account" (MVP is a user-owned vault contract), "private", "post-quantum", or "cross-chain".
 - Never hide that TUSDC is a test token or that liquidity is thin on testnet.

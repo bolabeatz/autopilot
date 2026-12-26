@@ -54,12 +54,14 @@ export default function Dashboard({
   initialError = null,
   initialPrices = null,
   initialDemo = null,
+  initialKeeper = null,
 }: {
   vaultParam: string | null;
   initialState?: StateResponse | null;
   initialError?: string | null;
   initialPrices?: PricesResponse | null;
   initialDemo?: { enabled: boolean; token: string | null } | null;
+  initialKeeper?: { background: boolean } | null;
 }) {
   const router = useRouter();
   const [address, setAddress] = useState<string | null>(null);
@@ -76,6 +78,7 @@ export default function Dashboard({
   const [demoToken, setDemoToken] = useState<string | null>(initialDemo?.token ?? null);
   const [demoOff, setDemoOff] = useState(initialDemo ? !initialDemo.enabled : false);
   const [demoReady, setDemoReady] = useState(Boolean(initialDemo));
+  const keeperBackground = Boolean(initialKeeper?.background);
   const [freshAttempt, setFreshAttempt] = useState<string | null>(null);
   const lastAttemptTop = useRef<string | null>(attemptKey(initialState?.attempts[0]));
   const [depositAmount, setDepositAmount] = useState("10");
@@ -350,7 +353,9 @@ export default function Dashboard({
                 : "No keeper try yet."}{" "}
               {showDemoButtons
                 ? "The local keeper loop runs every 15 s."
-                : "The keeper runs locally; this public host has no background keeper."}
+                : keeperBackground
+                  ? "A background keeper runs on this host every minute."
+                  : "The keeper runs locally; this public host has no background keeper."}
             </p>
           </div>
           {viewingOther ? (

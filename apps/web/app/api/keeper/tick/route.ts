@@ -1,5 +1,6 @@
 import { createChainCtx } from "@autopilot/keeper/chain";
 import { tick } from "@autopilot/keeper/loop";
+import { discoverVaults } from "@autopilot/keeper/sync";
 import {
   aquariusUrl,
   demoEndpointsEnabled,
@@ -8,25 +9,28 @@ import {
   getDb,
   getDeployment,
   isDemoRequest,
+  isKeeperTickRequest,
   keeperSecret,
 } from "@/lib/server";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
-/** Run one keeper cycle now. Local demo only: needs the matching `x-demo-tick-token` header. */
+/**
+ * Run one keeper cycle now.
+ * Local demo: needs the matching `x-demo-tick-token` header (DEMO_TICK_TOKEN).
+ * Public host: the Netlify scheduled function sends `x-keeper-tick-token` (KEEPER_TICK_TOKEN).
+ * Fails closed: with neither token the route answers 403.
+ */
 export async function POST(req: Request) {
-  if (!demoEndpointsEnabled()) {
-    return Response.json(
-      { error: "demo endpoints are off on this host (public host or DEMO_ENDPOINTS=0)" },
-      { status: 403 },
-    );
-  }
-  if (!isDemoRequest(req)) {
+  const demoOk = demoEndpointsEnabled() && isDemoRequest(req);
+  const keeperOk = isKeeperTickRequest(req);
+  if (!demoOk && !keeperOk) {
     return Response.json(
       {
-        error:
-          "keeper tick needs the demo token. Run `npm run demo` (it sets DEMO_TICK_TOKEN) or set DEMO_TICK_TOKEN and send x-demo-tick-token.",
+        error: demoEndpointsEnabled()
+          ? "keeper tick needs the demo token. Run `npm run demo` (it sets DEMO_TICK_TOKEN) or set DEMO_TICK_TOKEN and send x-demo-tick-token."
+          : "keeper tick needs the keeper token. The scheduled keeper on this host sends x-keeper-tick-token.",
       },
       { status: 403 },
     );
@@ -45,6 +49,12 @@ export async function POST(req: Request) {
       keeperSecret: secret,
     });
     const logs: string[] = [];
+    try {
+      const added = await discoverVaults(db, chain, deployment.factory);
+      if (added > 0) logs.push(`discovered ${added} vault(s) from the factory`);
+    } catch (err) {
+      logs.push(`vault discovery failed: ${errorMessage(err)}`);
+    }
     const summary = await tick(db, chain, {
       maxOrderXlm: demoMaxOrderXlm(),
       dryRun: process.env.KEEPER_DRY_RUN === "1",

@@ -1,6 +1,6 @@
 import Dashboard from "@/components/Dashboard";
 import { loadPrices } from "@/lib/prices";
-import { demoEndpointsEnabled, demoToken, errorMessage } from "@/lib/server";
+import { backgroundKeeperEnabled, demoEndpointsEnabled, demoToken, errorMessage } from "@/lib/server";
 import { loadState } from "@/lib/state";
 import type { StateResponse } from "@/lib/serialize";
 
@@ -38,6 +38,7 @@ export default async function AppPage({
     enabled: demoOn,
     token: demoOn ? demoToken() : null,
   };
+  const initialKeeper = { background: backgroundKeeperEnabled() };
 
   return (
     <Dashboard
@@ -46,6 +47,7 @@ export default async function AppPage({
       initialError={initialError}
       initialPrices={initialPrices}
       initialDemo={initialDemo}
+      initialKeeper={initialKeeper}
     />
   );
 }

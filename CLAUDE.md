@@ -133,7 +133,7 @@ Run the smallest check that covers a change. Contract change → `cd contracts &
 ## Never do
 
 - No second pair, mainnet, fees, tokens, points, referrals, social features, charts.
-- No Postgres, Redis, Docker, queues, cloud functions.
+- No Postgres, Redis, Docker, queues, cloud functions. Exception: the single Netlify scheduled function `netlify/functions/keeper-tick.mts` for the public host's background keeper.
 - No committing `.env`, keys, `data/`, `target/`, `.next/`, `node_modules/`.
 - No hiding TUSDC, thin liquidity, or unfinished stretch work.
 - No removing a limitation from a doc; add a note instead.
