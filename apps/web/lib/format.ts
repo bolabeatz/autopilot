@@ -27,6 +27,31 @@ export function expectedOut(amountIn: bigint, price7: bigint, sellXlm: boolean):
   return sellXlm ? (amountIn * price7) / RAW : (amountIn * RAW) / price7;
 }
 
+/** Fee of the demo Aquarius pool (0.30%), same as the pool seed setting. */
+export const POOL_FEE_BPS = 30;
+/** Hard cap for order slippage (2.00%), same as the vault and the SDK. */
+export const MAX_SLIPPAGE_BPS = 200;
+
+/** Pool output estimate: expected output at the pool price minus the 0.30% demo pool fee, rounding down. */
+export function poolQuoteOut(amountIn: bigint, poolPrice7: bigint, sellXlm: boolean): bigint {
+  const gross = expectedOut(amountIn, poolPrice7, sellXlm);
+  return (gross * BigInt(10_000 - POOL_FEE_BPS)) / 10_000n;
+}
+
+/** Oracle floor for one order run: expected output at the oracle price minus slippage, rounding down. */
+export function oracleFloorOut(
+  amountIn: bigint,
+  price7: bigint,
+  sellXlm: boolean,
+  slippageBps: number,
+): bigint {
+  if (!Number.isInteger(slippageBps) || slippageBps < 0 || slippageBps > MAX_SLIPPAGE_BPS) {
+    throw new Error(`invalid slippage bps: ${slippageBps}`);
+  }
+  const expected = expectedOut(amountIn, price7, sellXlm);
+  return (expected * BigInt(10_000 - slippageBps)) / 10_000n;
+}
+
 /** Format raw units as a decimal string with at most `maxFrac` decimals. */
 export function formatUnits(raw: bigint | string, decimals = DECIMALS, maxFrac = 4): string {
   const value = typeof raw === "bigint" ? raw : BigInt(raw);

@@ -9,7 +9,13 @@ const RESULT_STYLE: Record<string, string> = {
   pending: "pill pill-info",
 };
 
-export default function AttemptsTable({ attempts }: { attempts: AttemptJson[] }) {
+export default function AttemptsTable({
+  attempts,
+  highlightKey = null,
+}: {
+  attempts: AttemptJson[];
+  highlightKey?: string | null;
+}) {
   return (
     <section className={CARD}>
       <div className="flex flex-wrap items-center justify-between gap-2">
@@ -35,12 +41,12 @@ export default function AttemptsTable({ attempts }: { attempts: AttemptJson[] })
                 <th className="label px-3.5 py-3 text-quiet">Tx</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-line bg-white">
+            <tbody className="divide-y divide-line bg-card">
               {attempts.map((a, i) => (
                 <tr
                   key={`${a.onchainId}-${a.at}-${i}`}
-                  className="row-in align-top"
-                  style={{ animationDelay: `${Math.min(i, 8) * 40}ms` }}
+                  className={`align-top ${highlightKey === `${a.onchainId}-${a.at}` ? "row-flash" : "row-in"}`}
+                  style={highlightKey === `${a.onchainId}-${a.at}` ? undefined : { animationDelay: `${Math.min(i, 8) * 40}ms` }}
                 >
                   <td className="mono whitespace-nowrap px-3.5 py-3 text-xs">{timeText(a.at)}</td>
                   <td className="mono px-3.5 py-3 text-xs">#{a.onchainId}</td>

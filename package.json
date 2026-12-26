@@ -19,6 +19,7 @@
     "deploy": "tsx scripts/deploy.ts",
     "seed": "tsx scripts/seed-pool.ts",
     "doctor": "tsx scripts/doctor.ts",
+    "verify": "tsx scripts/verify.ts",
     "keeper": "tsx apps/keeper/src/index.ts",
     "dev": "npm run dev -w web",
     "demo": "tsx scripts/demo.ts",

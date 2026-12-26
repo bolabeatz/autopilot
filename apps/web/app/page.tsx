@@ -3,6 +3,7 @@ import NetworkBadge from "@/components/NetworkBadge";
 import SiteHeader from "@/components/SiteHeader";
 import RulePicker from "@/components/RulePicker";
 import MarqueeTicker from "@/components/MarqueeTicker";
+import ProofStrip from "@/components/ProofStrip";
 import { DEMO_VAULT } from "@/lib/format";
 import { BTN } from "@/lib/ui";
 
@@ -114,7 +115,7 @@ function Device() {
 
 export default function HomePage() {
   return (
-    <div className="min-h-screen bg-white">
+    <div className="min-h-screen bg-page">
       <NetworkBadge />
       <SiteHeader>
         <nav className="flex items-center gap-7 pr-1 text-[0.9375rem] font-medium">
@@ -209,6 +210,9 @@ export default function HomePage() {
         {/* Scrolling rule band */}
         <MarqueeTicker items={TICKER} />
 
+        {/* Real testnet proofs */}
+        <ProofStrip />
+
         {/* Order ticket */}
         <section className="mx-auto max-w-[860px] px-5 py-16 sm:py-20">
           <div className="text-center">
@@ -262,19 +266,19 @@ checked    due time · oracle age · slippage floor · real output`}
               </p>
 
               <div className="mt-8 flex flex-col items-center gap-2 rounded-[28px] border border-line bg-canvas p-5 text-center sm:p-6">
-                <span className="rounded-full border border-line bg-white px-4 py-2 font-mono text-xs font-medium text-body">
+                <span className="rounded-full border border-line bg-card px-4 py-2 font-mono text-xs font-medium text-body">
                   keeper calls execute(order_id, min_out, route)
                 </span>
                 <svg width="16" height="22" viewBox="0 0 16 22" fill="none" aria-hidden="true">
                   <path d="M8 1v17m0 0-5-5m5 5 5-5" stroke="#64696f" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" />
                 </svg>
-                <span className="rounded-full bg-ink px-5 py-2.5 font-mono text-xs font-medium text-white">
+                <span className="rounded-full bg-ink px-5 py-2.5 font-mono text-xs font-medium text-on-ink">
                   vault contract rechecks everything
                 </span>
                 <svg width="16" height="22" viewBox="0 0 16 22" fill="none" aria-hidden="true">
                   <path d="M8 1v17m0 0-5-5m5 5 5-5" stroke="#64696f" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" />
                 </svg>
-                <span className="rounded-full border border-line bg-white px-4 py-2 font-mono text-xs font-medium text-body">
+                <span className="rounded-full border border-line bg-card px-4 py-2 font-mono text-xs font-medium text-body">
                   Aquarius router swaps XLM ⇄ TUSDC
                 </span>
               </div>
@@ -306,7 +310,7 @@ checked    due time · oracle age · slippage floor · real output`}
             <div className="mt-10 grid gap-8 md:grid-cols-3 md:gap-6">
               {STEPS.map((step) => (
                 <div key={step.n}>
-                  <span className="flex h-9 w-9 items-center justify-center rounded-full bg-ink text-sm font-semibold text-white">
+                  <span className="flex h-9 w-9 items-center justify-center rounded-full bg-ink text-sm font-semibold text-on-ink">
                     {step.n}
                   </span>
                   <h3 className="mt-5 text-xl font-semibold tracking-[-0.03em]">{step.title}</h3>
@@ -326,7 +330,7 @@ checked    due time · oracle age · slippage floor · real output`}
               <details
                 key={item.q}
                 open={i === 0}
-                className="faq-item rounded-[20px] bg-canvas px-5 py-4 transition-colors open:border open:border-line open:bg-white open:shadow-[0_16px_36px_-28px_rgb(20_40_60/.4)]"
+                className="faq-item rounded-[20px] bg-canvas px-5 py-4 transition-colors open:border open:border-line open:bg-card open:shadow-[0_16px_36px_-28px_rgb(20_40_60/.4)]"
               >
                 <summary className="flex items-center justify-between gap-4">
                   <span className="text-[1.05rem] font-semibold tracking-[-0.02em] sm:text-lg">{item.q}</span>

@@ -15,6 +15,46 @@ const UINT32_MAX = 4294967295n;
 /** Fixed cap for the testnet fee sponsor: 30,000 XLM in stroops. */
 export const FEE_BUMP_MAX_OUTER_FEE_STROOPS = 300_000_000_000n;
 
+/** Fee-sponsor limits (in memory, per server instance): small caps for a public host. */
+export const SPONSOR_MAX_PER_ADDRESS_PER_HOUR = 10;
+export const SPONSOR_MAX_PER_DAY = 200;
+
+export interface SponsorQuotaState {
+  perAddress: Map<string, number[]>;
+  day: number[];
+}
+
+/** Fail closed when an address or the whole host uses too many fee bumps. */
+export function checkSponsorQuota(
+  state: SponsorQuotaState,
+  source: string,
+  nowMs: number,
+): { ok: true } | { ok: false; reason: string } {
+  const hourAgo = nowMs - 3_600_000;
+  const dayAgo = nowMs - 86_400_000;
+  state.day = state.day.filter((t) => t > dayAgo);
+  if (state.day.length >= SPONSOR_MAX_PER_DAY) {
+    return { ok: false, reason: "the testnet fee sponsor reached its daily limit; try again later" };
+  }
+  const mine = (state.perAddress.get(source) ?? []).filter((t) => t > hourAgo);
+  state.perAddress.set(source, mine);
+  if (mine.length >= SPONSOR_MAX_PER_ADDRESS_PER_HOUR) {
+    return {
+      ok: false,
+      reason: `the testnet fee sponsor allows ${SPONSOR_MAX_PER_ADDRESS_PER_HOUR} fee bumps per address per hour; try again later`,
+    };
+  }
+  return { ok: true };
+}
+
+/** Count one paid fee bump for this address. */
+export function recordSponsorUse(state: SponsorQuotaState, source: string, nowMs: number): void {
+  const mine = state.perAddress.get(source) ?? [];
+  mine.push(nowMs);
+  state.perAddress.set(source, mine);
+  state.day.push(nowMs);
+}
+
 /** Contract calls the web app builds for wallet-signed user actions. */
 const FACTORY_METHODS = new Set(["create_vault"]);
 const VAULT_METHODS = new Set([

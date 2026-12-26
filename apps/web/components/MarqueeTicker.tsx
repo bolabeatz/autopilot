@@ -6,7 +6,7 @@ export default function MarqueeTicker({ items }: { items: string[] }) {
   const [paused, setPaused] = useState(false);
 
   return (
-    <div className="marquee relative border-y border-ink bg-ink py-3 text-white">
+    <div className="marquee relative border-y border-[#101214] bg-[#101214] py-3 text-white">
       <div className={`marquee-track${paused ? " marquee-paused" : ""}`}>
         {[0, 1].map((copy) => (
           <div

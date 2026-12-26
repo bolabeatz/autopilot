@@ -1,13 +1,27 @@
 import { z } from "zod";
 import { Transaction, TransactionBuilder, scValToNative, type FeeBumpTransaction } from "@stellar/stellar-sdk";
 import { getVaultByContractId, upsertVault } from "@autopilot/keeper/db";
-import { checkFeeBumpPolicy, needsFeeBump, wrapFeeBump } from "@/lib/fee-bump";
+import {
+  checkFeeBumpPolicy,
+  checkSponsorQuota,
+  needsFeeBump,
+  recordSponsorUse,
+  wrapFeeBump,
+  type SponsorQuotaState,
+} from "@/lib/fee-bump";
 import { deploySecret, errorMessage, getDb, getDeployment, getServer, nowSecs } from "@/lib/server";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
 const bodySchema = z.object({ xdr: z.string().min(10) });
+
+/** Sponsor use per server instance (in memory). */
+const sponsorStore = globalThis as unknown as { __autopilotSponsor?: SponsorQuotaState };
+const sponsorState: SponsorQuotaState = (sponsorStore.__autopilotSponsor ??= {
+  perAddress: new Map(),
+  day: [],
+});
 
 const TX_RESULT_TEXT: Record<string, string> = {
   txTooEarly: "transaction is not valid yet; check the device clock",
@@ -66,7 +80,13 @@ export async function POST(req: Request) {
           { status: 400 },
         );
       }
+      const nowMs = Date.now();
+      const quota = checkSponsorQuota(sponsorState, decoded.source, nowMs);
+      if (!quota.ok) {
+        return Response.json({ error: `fee bump rejected: ${quota.reason}` }, { status: 429 });
+      }
       submitTx = wrapFeeBump(decoded, sponsorSecret, passphrase);
+      recordSponsorUse(sponsorState, decoded.source, nowMs);
     }
 
     const sent = await server.sendTransaction(submitTx);
