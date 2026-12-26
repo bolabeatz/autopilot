@@ -117,6 +117,18 @@ export function getChain(deployment: Deployment): ChainCtx {
   };
 }
 
+/**
+ * Demo-only endpoints (`/api/demo-token`, `/api/faucet`, `/api/keeper/tick`) run in the local demo.
+ * They fail closed on Vercel (`VERCEL=1`) unless `DEMO_ENDPOINTS=1` is set on purpose.
+ * `DEMO_ENDPOINTS=0` turns them off anywhere; unset means on locally and off on Vercel.
+ */
+export function demoEndpointsEnabled(): boolean {
+  const flag = process.env.DEMO_ENDPOINTS;
+  if (flag === "0") return false;
+  if (flag === "1") return true;
+  return process.env.VERCEL !== "1";
+}
+
 /** Demo token for the local faucet and keeper routes. `npm run demo` generates it into `.env`. */
 export function demoToken(): string | null {
   const value = process.env.DEMO_TICK_TOKEN;

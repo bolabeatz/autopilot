@@ -2,6 +2,7 @@ import { createChainCtx } from "@autopilot/keeper/chain";
 import { tick } from "@autopilot/keeper/loop";
 import {
   aquariusUrl,
+  demoEndpointsEnabled,
   demoMaxOrderXlm,
   errorMessage,
   getDb,
@@ -15,6 +16,12 @@ export const dynamic = "force-dynamic";
 
 /** Run one keeper cycle now. Local demo only: needs the matching `x-demo-tick-token` header. */
 export async function POST(req: Request) {
+  if (!demoEndpointsEnabled()) {
+    return Response.json(
+      { error: "demo endpoints are off on this host (public host or DEMO_ENDPOINTS=0)" },
+      { status: 403 },
+    );
+  }
   if (!isDemoRequest(req)) {
     return Response.json(
       {
