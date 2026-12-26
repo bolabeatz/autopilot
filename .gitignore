@@ -11,3 +11,4 @@ contracts/*/test_snapshots/
 test_snapshots/
 *.log
 *.tsbuildinfo
+.netlify/

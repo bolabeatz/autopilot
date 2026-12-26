@@ -36,6 +36,13 @@ Then open the live web app while `npm run demo` runs:
 - Dashboard: http://localhost:3000/app (connect a testnet wallet to create a vault and orders)
 - Read-only dashboard, no wallet: http://localhost:3000/app?vault=CBEPERGQ4PUIPGLZWGKE7EMWCE4PF5YBMH6J4SQSDTGQYKOT2FV6UYME
 
+The same app is live on Netlify (public host, no setup):
+
+- Landing page: https://autopilot-stellar.netlify.app
+- Read-only dashboard, no wallet: https://autopilot-stellar.netlify.app/app?vault=CBEPERGQ4PUIPGLZWGKE7EMWCE4PF5YBMH6J4SQSDTGQYKOT2FV6UYME
+
+The public host has no background keeper, and the demo faucet and "Run keeper now" are off there. Run `npm run demo` locally to fill orders.
+
 `doctor` needs the funded keeper key that `npm run demo` writes to `.env`. With the empty keys from `.env.example`, `doctor` fails four checks: factory deployed, factory config, oracle feed, and keeper funded. If the Reflector feed is older than 300 s, wait for the next update and run `npm run doctor` again.
 
 Exact evidence links:
