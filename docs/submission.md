@@ -3,7 +3,7 @@
 Fill the two placeholders below before you submit. Deadline: Dec 29, 2026, 20:00 UTC.
 
 - Demo video: `TBD (record with docs/demo-script.md, about 3 minutes)`
-- Public app URL: `TBD (add after the Netlify deploy, see docs/deploy-netlify.md)`
+- Public app URL: https://autopilot-stellar.netlify.app (read-only demo vault: https://autopilot-stellar.netlify.app/app?vault=CBEPERGQ4PUIPGLZWGKE7EMWCE4PF5YBMH6J4SQSDTGQYKOT2FV6UYME)
 
 ## Project name
 

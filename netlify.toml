@@ -1,9 +1,12 @@
 # Netlify build settings. The web app is one workspace member, so Netlify builds from the repo root.
-# Netlify adds its Next.js runtime (OpenNext adapter) automatically when it finds Next.js.
-
 [build]
   command = "npm run build"
   publish = "apps/web/.next"
 
 [build.environment]
   NODE_VERSION = "22"
+
+# The Next.js runtime (OpenNext adapter) turns the app into Netlify functions.
+# Netlify installs this plugin during the build. Do not add it to package.json.
+[[plugins]]
+  package = "@netlify/plugin-nextjs"
