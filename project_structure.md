@@ -112,6 +112,10 @@ autopilot/
 │   ├── move-price.ts              # small swap in demo pool to move price
 │   └── demo.ts                    # start web + keeper together (or use root package script)
 │
+├── netlify/
+│   └── functions/
+│       └── keeper-tick.mts        # Netlify scheduled function: public-host keeper tick every minute
+│
 ├── deployments/
 │   └── testnet.json               # public addresses only; regenerated after a reset
 │
@@ -220,7 +224,7 @@ Each step ends with a green check before the next starts.
 ## 7. What must not be created
 
 - No `frontend/` + `backend/` split. Use `apps/web` (API routes live in Next.js).
-- No Postgres, Redis, Docker, queues, or cloud functions. SQLite + one Node process is enough.
+- No Postgres, Redis, Docker, queues, or cloud functions. SQLite + one Node process is enough. Exception: `netlify/functions/keeper-tick.mts`, the single Netlify scheduled function that runs the public host's keeper tick (user request, 2026-12-26).
 - No extra contracts folder for stretch work until the MVP passes.
 - No test frameworks other than `cargo test`, `vitest` (and Playwright only if time allows).
 - No generated bindings packages outside `packages/sdk`.

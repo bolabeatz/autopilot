@@ -26,6 +26,7 @@ The web app shows oracle and pool prices, order previews, order lists, keeper at
 - Factory, vault, TUSDC test token (SAC), Aquarius demo pool and Reflector oracle are deployed on Stellar testnet.
 - Real tx hashes in `docs/evidence.md`: factory deploy, vault creation with the web app, deposits, DCA fill, buy-the-dip fill, limit sell fill, stop-loss fill, cancel, pause/resume and withdraw. `npm run verify` checks each hash and contract address against testnet.
 - The keeper executed fills with no manual call.
+- The public Netlify host runs a background keeper every minute: a Netlify scheduled function calls `/api/keeper/tick` with a shared token. It finds vaults from the factory contract and fills due orders.
 - A judge can run `npm run demo` and `npm run doctor` (9 of 9 checks) with no secrets, then open the dashboard.
 
 ## What is test-only and what is not built
@@ -35,7 +36,7 @@ The web app shows oracle and pool prices, order previews, order lists, keeper at
 - One pair (XLM + TUSDC), one venue (Aquarius), one oracle (Reflector).
 - The keeper holds no funds; it pays only network fees.
 - Not built: passkey accounts, delegated auth, a second venue, an event indexer.
-- On the public host there is no background keeper, and the demo faucet and "Run keeper now" are off by default.
+- The public Netlify host has a background keeper (once a minute). The demo faucet and "Run keeper now" are off there. A Vercel deploy has no background keeper.
 
 ## Links
 
