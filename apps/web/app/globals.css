@@ -1,10 +1,16 @@
 @import "tailwindcss";
 
 :root {
+  color-scheme: light;
+  --page: #ffffff;
+  --card: #ffffff;
   --ink: #161616;
+  --ink-hover: #3a3a3a;
+  --on-ink: #ffffff;
   --body: #4b4f54;
   --quiet: #64696f;
   --line: #e3e5e6;
+  --line-strong: #cfd3d6;
   --canvas: #f3f4f3;
   --good: #1b6b46;
   --good-wash: #e4f3eb;
@@ -17,19 +23,96 @@
   --focus: #1f5f9e;
   /* Works on both the light and the dark wheel wedge fill. */
   --focus-wheel: #b8470a;
+  --notice-bg: #e9f5fb;
+  --notice-ink: #24506d;
+  --hero-ink: #1f3443;
+  --selection: #cfe9f7;
+  --card-inner: 0 1px 0 rgb(255 255 255 / 0.8) inset;
+  --card-shadow: 0 22px 44px -34px rgb(20 40 60 / 0.4);
+  --field-bg: #ffffff;
+  --field-placeholder: #6b7075;
+  --field-ring: rgb(22 22 22 / 0.08);
+  --sk-1: #e8eaeb;
+  --sk-2: #f3f4f4;
+  --track: #e8eaeb;
+  --live-idle: #cfd3d6;
+  --wedge-off: #e6e9ea;
+  --wedge-on: #161616;
+  --wedge-on-text: #ffffff;
+  --wedge-text: #161616;
+  --wheel-bg: #ffffff;
+  --wheel-line: #e3e5e6;
+  --tick-major: #9aa0a6;
+  --tick-minor: #c3c8cc;
+  --header-shadow: 0 1px 0 rgb(255 255 255 / 0.8) inset, 0 10px 30px -18px rgb(20 40 60 / 0.45);
+}
+
+/* Dark theme: picked by the layout script from the saved choice or the system setting. */
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --page: #0e1114;
+  --card: #15191d;
+  --ink: #f2f4f6;
+  --ink-hover: #d9dde1;
+  --on-ink: #0e1114;
+  --body: #c3c9cf;
+  --quiet: #959da5;
+  --line: #272d33;
+  --line-strong: #343c44;
+  --canvas: #1a1f24;
+  --good: #6fdba4;
+  --good-wash: #12301f;
+  --bad: #ff9b93;
+  --bad-wash: #3b1714;
+  --warn: #f2b867;
+  --warn-wash: #34240f;
+  --info: #8fc7ff;
+  --info-wash: #132a40;
+  --focus: #8fc7ff;
+  --focus-wheel: #ff9a55;
+  --notice-bg: #132a40;
+  --notice-ink: #cfe6fb;
+  --hero-ink: #0e2330;
+  --selection: #1f4460;
+  --card-inner: 0 1px 0 rgb(255 255 255 / 0.04) inset;
+  --card-shadow: 0 22px 44px -30px rgb(0 0 0 / 0.7);
+  --field-bg: #101418;
+  --field-placeholder: #7f8890;
+  --field-ring: rgb(242 244 246 / 0.16);
+  --sk-1: #1f252b;
+  --sk-2: #2a3239;
+  --track: #1f252b;
+  --live-idle: #3a434c;
+  --wedge-off: #252c33;
+  --wedge-on: #f2f4f6;
+  --wedge-on-text: #0e1114;
+  --wedge-text: #e9edf0;
+  --wheel-bg: #15191d;
+  --wheel-line: #2a3137;
+  --tick-major: #7b858e;
+  --tick-minor: #3a434c;
+  --header-shadow: 0 1px 0 rgb(255 255 255 / 0.05) inset, 0 10px 30px -18px rgb(0 0 0 / 0.7);
 }
 
 @theme inline {
+  --color-page: var(--page);
+  --color-card: var(--card);
+  --color-on-ink: var(--on-ink);
   --color-ink: var(--ink);
   --color-body: var(--body);
   --color-quiet: var(--quiet);
   --color-line: var(--line);
+  --color-line-strong: var(--line-strong);
   --color-canvas: var(--canvas);
   --color-good: var(--good);
   --color-good-wash: var(--good-wash);
   --color-bad: var(--bad);
   --color-bad-wash: var(--bad-wash);
+  --color-warn: var(--warn);
+  --color-warn-wash: var(--warn-wash);
   --color-info: var(--info);
+  --color-notice: var(--notice-bg);
+  --color-notice-ink: var(--notice-ink);
   --font-sans: var(--font-geist-sans), ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
   --font-mono: var(--font-geist-mono), ui-monospace, SFMono-Regular, Menlo, monospace;
 }
@@ -45,14 +128,14 @@
 
   body {
     margin: 0;
-    background: #fff;
+    background: var(--page);
     color: var(--ink);
     font-family: var(--font-geist-sans), ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
     -webkit-font-smoothing: antialiased;
   }
 
   ::selection {
-    background: #cfe9f7;
+    background: var(--selection);
     color: var(--ink);
   }
 
@@ -93,12 +176,12 @@
 
   /* Cards */
   .card {
-    background: #fff;
+    background: var(--card);
     border: 1px solid var(--line);
     border-radius: 26px;
     box-shadow:
-      0 1px 0 rgb(255 255 255 / 0.8) inset,
-      0 22px 44px -34px rgb(20 40 60 / 0.4);
+      var(--card-inner),
+      var(--card-shadow);
   }
 
   .card-soft {
@@ -108,7 +191,7 @@
 
   .inset {
     background: var(--canvas);
-    border: 1px solid rgb(227 229 230 / 0.9);
+    border: 1px solid var(--line);
     border-radius: 18px;
   }
 
@@ -121,7 +204,7 @@
     border: 1px solid var(--ink);
     border-radius: 14px;
     background: var(--ink);
-    color: #fff;
+    color: var(--on-ink);
     padding: 0.7rem 1.15rem;
     font-family: var(--font-geist-sans), ui-sans-serif, system-ui, sans-serif;
     font-size: 0.9375rem;
@@ -138,7 +221,7 @@
   }
 
   .btn:hover:not(:disabled) {
-    background: #3a3a3a;
+    background: var(--ink-hover);
   }
 
   .btn:active:not(:disabled) {
@@ -151,15 +234,15 @@
   }
 
   .btn-ghost {
-    background: #fff;
+    background: var(--card);
     color: var(--ink);
-    border-color: #d5d8da;
+    border-color: var(--line-strong);
     box-shadow: 0 1px 2px rgb(20 40 60 / 0.05);
   }
 
   .btn-ghost:hover:not(:disabled) {
     background: var(--canvas);
-    border-color: #c3c7ca;
+    border-color: var(--quiet);
   }
 
   .btn-sm {
@@ -172,9 +255,9 @@
   .field {
     width: 100%;
     appearance: none;
-    border: 1px solid #cfd3d6;
+    border: 1px solid var(--line-strong);
     border-radius: 13px;
-    background: #fff;
+    background: var(--field-bg);
     color: var(--ink);
     padding: 0.6rem 0.8rem;
     font-family: var(--font-geist-mono), ui-monospace, SFMono-Regular, Menlo, monospace;
@@ -187,17 +270,17 @@
   }
 
   .field::placeholder {
-    color: #6b7075;
+    color: var(--field-placeholder);
   }
 
   .field:hover {
-    border-color: #b9bec2;
+    border-color: var(--quiet);
   }
 
   .field:focus {
     outline: none;
     border-color: var(--ink);
-    box-shadow: 0 0 0 3px rgb(22 22 22 / 0.08);
+    box-shadow: 0 0 0 3px var(--field-ring);
   }
 
   .field:focus-visible {
@@ -280,7 +363,7 @@
     aspect-ratio: 2.6;
     width: max(190vw, 1100px);
     border-radius: 50%;
-    background: #fff;
+    background: var(--page);
     transform: translateX(-50%);
     pointer-events: none;
   }
@@ -415,6 +498,10 @@
     animation: fade-up 0.4s cubic-bezier(0.2, 0.8, 0.2, 1) both;
   }
 
+  .row-flash {
+    animation: row-flash 2.8s ease-out both;
+  }
+
   .value-pop {
     animation: value-pop 0.35s ease-out both;
   }
@@ -434,7 +521,7 @@
   }
 
   .live-dot-idle {
-    background: #cfd3d6;
+    background: var(--live-idle);
     animation: none;
   }
 
@@ -454,7 +541,7 @@
 
   /* Loading */
   .skeleton {
-    background: linear-gradient(90deg, #e8eaeb 25%, #f3f4f4 50%, #e8eaeb 75%);
+    background: linear-gradient(90deg, var(--sk-1) 25%, var(--sk-2) 50%, var(--sk-1) 75%);
     background-size: 200% 100%;
     border-radius: 12px;
     animation: shimmer 1.5s linear infinite;
@@ -465,7 +552,7 @@
     height: 0.6rem;
     overflow: hidden;
     border-radius: 999px;
-    background: #e8eaeb;
+    background: var(--track);
   }
 
   .runner {
@@ -602,6 +689,16 @@
   }
 }
 
+@keyframes row-flash {
+  0%,
+  60% {
+    background-color: var(--good-wash);
+  }
+  100% {
+    background-color: transparent;
+  }
+}
+
 @keyframes center-in {
   from {
     opacity: 0;
@@ -694,6 +791,7 @@
   .wheel-pointer,
   .page-in,
   .row-in,
+  .row-flash,
   .value-pop,
   .live-dot,
   .spinner,

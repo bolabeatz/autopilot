@@ -15,19 +15,45 @@ const geistMono = Geist_Mono({
   display: "swap",
 });
 
+const siteUrl =
+  process.env.NEXT_PUBLIC_SITE_URL ??
+  (process.env.VERCEL_PROJECT_PRODUCTION_URL
+    ? `https://${process.env.VERCEL_PROJECT_PRODUCTION_URL}`
+    : "http://localhost:3000");
+
 export const metadata: Metadata = {
+  metadataBase: new URL(siteUrl),
   title: "Autopilot — set-and-forget orders on Stellar (testnet)",
   description:
-    "Autopilot: recurring buys (DCA), limit sell, stop-loss and buy-the-dip on Stellar testnet. Your vault contract enforces every rule.",
+    "Autopilot: recurring buys (DCA), limit sell, stop-loss and buy-the-dip on Stellar testnet. Your vault contract enforces every rule. Test funds only; TUSDC is a test token.",
+  openGraph: {
+    type: "website",
+    siteName: "Autopilot",
+    title: "Autopilot — set-and-forget orders on Stellar (testnet)",
+    description:
+      "Set the rule. The chain does the rest. DCA, limit sell, stop-loss and buy-the-dip on Stellar testnet. Test funds only; TUSDC is a test token.",
+    url: "/",
+  },
+  twitter: {
+    card: "summary_large_image",
+    title: "Autopilot — set-and-forget orders on Stellar (testnet)",
+    description:
+      "Set the rule. The chain does the rest. Testnet only. Test funds only. TUSDC is a test token.",
+  },
 };
+
+const THEME_SCRIPT = `(function(){try{var t=localStorage.getItem("autopilot:theme");if(t!=="light"&&t!=="dark"){t=window.matchMedia("(prefers-color-scheme: dark)").matches?"dark":"light";}document.documentElement.dataset.theme=t;}catch(e){document.documentElement.dataset.theme="light";}})();`;
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
-    <html lang="en" className={`${geist.variable} ${geistMono.variable}`}>
+    <html lang="en" className={`${geist.variable} ${geistMono.variable}`} suppressHydrationWarning>
+      <head>
+        <script dangerouslySetInnerHTML={{ __html: THEME_SCRIPT }} />
+      </head>
       <body className="font-sans">
         <a
           href="#main-content"
-          className="sr-only focus:not-sr-only focus:fixed focus:left-4 focus:top-4 focus:z-50 focus:rounded-xl focus:bg-ink focus:px-4 focus:py-2 focus:text-sm focus:font-semibold focus:text-white"
+          className="sr-only focus:not-sr-only focus:fixed focus:left-4 focus:top-4 focus:z-50 focus:rounded-xl focus:bg-ink focus:px-4 focus:py-2 focus:text-sm focus:font-semibold focus:text-on-ink"
         >
           Skip to main content
         </a>

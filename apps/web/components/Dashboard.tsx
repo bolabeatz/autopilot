@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import ProgressLink from "@/components/ProgressLink";
 import NetworkBadge from "@/components/NetworkBadge";
@@ -19,8 +19,10 @@ import {
   formatUnits,
   isAccountId,
   isContractId,
+  reasonText,
   shortAddr,
   shortHash,
+  timeText,
   TX_EXPLORER,
 } from "@/lib/format";
 import { getJson, postJson, submitAction } from "@/lib/client-tx";
@@ -42,22 +44,40 @@ interface TickResponse {
 
 const ADDRESS_KEY = "autopilot:address";
 
-export default function Dashboard({ vaultParam }: { vaultParam: string | null }) {
+function attemptKey(a: { onchainId: string; at: number } | undefined): string | null {
+  return a ? `${a.onchainId}-${a.at}` : null;
+}
+
+export default function Dashboard({
+  vaultParam,
+  initialState = null,
+  initialError = null,
+  initialPrices = null,
+  initialDemo = null,
+}: {
+  vaultParam: string | null;
+  initialState?: StateResponse | null;
+  initialError?: string | null;
+  initialPrices?: PricesResponse | null;
+  initialDemo?: { enabled: boolean; token: string | null } | null;
+}) {
   const router = useRouter();
   const [address, setAddress] = useState<string | null>(null);
   const [selectedVault, setSelectedVault] = useState<string | null>(vaultParam);
   const [vaultInput, setVaultInput] = useState("");
-  const [state, setState] = useState<StateResponse | null>(null);
-  const [prices, setPrices] = useState<PricesResponse | null>(null);
-  const [pricesReady, setPricesReady] = useState(false);
+  const [state, setState] = useState<StateResponse | null>(initialState);
+  const [prices, setPrices] = useState<PricesResponse | null>(initialPrices);
+  const [pricesReady, setPricesReady] = useState(Boolean(initialPrices));
   const [stateLoading, setStateLoading] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(initialError);
   const [notice, setNotice] = useState<{ text: string; hash?: string | null } | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const [tick, setTick] = useState<TickResponse | null>(null);
-  const [demoToken, setDemoToken] = useState<string | null>(null);
-  const [demoOff, setDemoOff] = useState(false);
-  const [demoReady, setDemoReady] = useState(false);
+  const [demoToken, setDemoToken] = useState<string | null>(initialDemo?.token ?? null);
+  const [demoOff, setDemoOff] = useState(initialDemo ? !initialDemo.enabled : false);
+  const [demoReady, setDemoReady] = useState(Boolean(initialDemo));
+  const [freshAttempt, setFreshAttempt] = useState<string | null>(null);
+  const lastAttemptTop = useRef<string | null>(attemptKey(initialState?.attempts[0]));
   const [depositAmount, setDepositAmount] = useState("10");
   const [depositAsset, setDepositAsset] = useState<"xlm" | "quote">("quote");
 
@@ -69,6 +89,7 @@ export default function Dashboard({ vaultParam }: { vaultParam: string | null })
   // The faucet and "Run keeper now" need the demo token; the server only gives it to this page.
   // A public host turns these demo endpoints off and answers `{ enabled: false }`.
   useEffect(() => {
+    if (initialDemo) return;
     getJson<{ enabled?: boolean; token?: string | null }>("/api/demo-token")
       .then((res) => {
         setDemoToken(res.token ?? null);
@@ -79,11 +100,22 @@ export default function Dashboard({ vaultParam }: { vaultParam: string | null })
         setDemoToken(null);
         setDemoReady(true);
       });
-  }, []);
+  }, [initialDemo]);
 
   useEffect(() => {
     setSelectedVault(vaultParam);
   }, [vaultParam]);
+
+  // Flash a new keeper attempt row when a refresh brings a new result (for example after "Run keeper now").
+  useEffect(() => {
+    const top = attemptKey(state?.attempts[0]);
+    const prev = lastAttemptTop.current;
+    lastAttemptTop.current = top;
+    if (!top || !prev || top === prev) return;
+    setFreshAttempt(top);
+    const timer = setTimeout(() => setFreshAttempt((cur) => (cur === top ? null : cur)), 6000);
+    return () => clearTimeout(timer);
+  }, [state]);
 
   const loadState = useCallback(async () => {
     if (!selectedVault && !address) {
@@ -113,24 +145,26 @@ export default function Dashboard({ vaultParam }: { vaultParam: string | null })
     }
   }, []);
 
-  // Top loading bar: first price load, first vault load, and explicit actions.
-  useEffect(() => {
-    setLoading("prices", !pricesReady);
-    return () => setLoading("prices", false);
-  }, [pricesReady]);
+  // Route moves show the page loading screen; in-page loads show a skeleton. The top bar
+  // is kept for explicit actions only (wallet connect, transactions, keeper tick).
+  const firstPricesLoad = useRef(true);
+  const firstStateLoad = useRef(true);
 
   useEffect(() => {
-    setLoading("state", stateLoading && !state?.vault);
-    return () => setLoading("state", false);
-  }, [stateLoading, state]);
-
-  useEffect(() => {
+    if (firstPricesLoad.current) {
+      firstPricesLoad.current = false;
+      if (initialPrices) return;
+    }
     void loadPrices();
-  }, [loadPrices]);
+  }, [loadPrices, initialPrices]);
 
   useEffect(() => {
+    if (firstStateLoad.current) {
+      firstStateLoad.current = false;
+      if (initialState?.vault && initialState.vault === selectedVault) return;
+    }
     void loadState();
-  }, [loadState]);
+  }, [loadState, initialState, selectedVault]);
 
   useEffect(() => {
     const timer = setInterval(() => {
@@ -262,7 +296,7 @@ export default function Dashboard({ vaultParam }: { vaultParam: string | null })
   );
 
   return (
-    <div className="min-h-screen bg-[#f7f8f8]">
+    <div className="min-h-screen bg-page">
       <NetworkBadge />
       <SiteHeader>
         <div className="ml-auto flex flex-wrap items-center justify-end gap-2 pr-1">
@@ -306,6 +340,18 @@ export default function Dashboard({ vaultParam }: { vaultParam: string | null })
                   ? `Reading vault ${shortAddr(selectedVault, 6, 6)} from the chain.`
                   : "Connect a testnet wallet, or open a vault read-only."}
             </p>
+            <p className="mt-2 text-xs leading-relaxed text-quiet">
+              {state?.attempts[0]
+                ? `Last keeper try: ${timeText(state.attempts[0].at)} · ${
+                    state.attempts[0].result === "ok"
+                      ? "filled"
+                      : reasonText(state.attempts[0].reason) || state.attempts[0].result
+                  }.`
+                : "No keeper try yet."}{" "}
+              {showDemoButtons
+                ? "The local keeper loop runs every 15 s."
+                : "The keeper runs locally; this public host has no background keeper."}
+            </p>
           </div>
           {viewingOther ? (
             <button type="button" className={BTN_GHOST_SM} onClick={closeVaultView}>
@@ -318,7 +364,7 @@ export default function Dashboard({ vaultParam }: { vaultParam: string | null })
           {error ? (
             <div
               role="alert"
-              className="feedback-in rounded-[16px] border border-[#f1c9c4] bg-bad-wash px-4 py-3 text-sm font-medium text-bad"
+              className="feedback-in rounded-[16px] border border-bad/30 bg-bad-wash px-4 py-3 text-sm font-medium text-bad"
             >
               {error}
             </div>
@@ -326,7 +372,7 @@ export default function Dashboard({ vaultParam }: { vaultParam: string | null })
           {notice ? (
             <div
               role="status"
-              className="feedback-in rounded-[16px] border border-[#bfe3cf] bg-good-wash px-4 py-3 text-sm font-medium text-good"
+              className="feedback-in rounded-[16px] border border-good/30 bg-good-wash px-4 py-3 text-sm font-medium text-good"
             >
               {notice.text}{" "}
               {notice.hash ? (
@@ -686,6 +732,7 @@ export default function Dashboard({ vaultParam }: { vaultParam: string | null })
                   xlm={xlm}
                   quoteSac={quoteSac}
                   oraclePrice7={prices?.oracle?.price7 ?? null}
+                  poolPrice7={prices?.pool?.price7 ?? null}
                   disabled={busy !== null}
                   busy={busy !== null && busy.startsWith("Create ")}
                   onSubmit={async (body, label) => {
@@ -695,7 +742,7 @@ export default function Dashboard({ vaultParam }: { vaultParam: string | null })
                 />
               ) : null}
 
-              <AttemptsTable attempts={state.attempts} />
+              <AttemptsTable attempts={state.attempts} highlightKey={freshAttempt} />
 
               {tick ? (
                 <section className={CARD}>

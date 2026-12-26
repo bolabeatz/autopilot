@@ -1,7 +1,17 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { errorText, expectedOut, formatPrice, formatUnits, parseUnits, QUOTE_CODE, XLM_CODE } from "@/lib/format";
+import {
+  errorText,
+  expectedOut,
+  formatPrice,
+  formatUnits,
+  oracleFloorOut,
+  parseUnits,
+  poolQuoteOut,
+  QUOTE_CODE,
+  XLM_CODE,
+} from "@/lib/format";
 import { CARD, INPUT, BTN, BTN_GHOST_SM, BTN_SM } from "@/lib/ui";
 
 type OrderType = "dca-buy" | "dca-sell" | "limit-sell" | "stop-loss" | "buy-dip";
@@ -64,6 +74,7 @@ export default function OrderForm({
   xlm,
   quoteSac,
   oraclePrice7,
+  poolPrice7,
   disabled,
   busy,
   onSubmit,
@@ -72,6 +83,7 @@ export default function OrderForm({
   xlm: string;
   quoteSac: string;
   oraclePrice7: string | null;
+  poolPrice7: string | null;
   disabled: boolean;
   busy: boolean;
   onSubmit: (body: Record<string, unknown>, label: string) => Promise<void>;
@@ -119,6 +131,55 @@ export default function OrderForm({
       if (raw > 0n) targetText = formatPrice(raw);
     } catch {
       targetText = null;
+    }
+  }
+
+  // Plain preview of the vault check: target condition, pool quote and oracle floor.
+  let fillPreview: { tone: "good" | "warn" | "quiet"; text: string } | null = null;
+  if (oraclePrice7 && /^\d+(\.\d+)?$/.test(amount.trim())) {
+    try {
+      const raw = parseUnits(amount);
+      if (raw > 0n) {
+        const oracle = BigInt(oraclePrice7);
+        const outUnit = sellXlm ? QUOTE_CODE : XLM_CODE;
+        let conditionOk = true;
+        let waitText = "";
+        if (!isDca && /^\d+(\.\d+)?$/.test(targetPrice.trim())) {
+          const target = parseUnits(targetPrice);
+          if (target > 0n) {
+            conditionOk = type === "limit-sell" ? oracle >= target : oracle <= target;
+            if (!conditionOk) {
+              waitText =
+                type === "limit-sell"
+                  ? `Waits: the oracle price is below your target of ${formatPrice(target)}.`
+                  : `Waits: the oracle price is above your target of ${formatPrice(target)}.`;
+            }
+          }
+        }
+        if (!conditionOk) {
+          fillPreview = { tone: "warn", text: waitText };
+        } else if (poolPrice7) {
+          const poolOut = poolQuoteOut(raw, BigInt(poolPrice7), sellXlm);
+          const floor = oracleFloorOut(raw, oracle, sellXlm, Number(slippageBps));
+          if (poolOut < floor) {
+            fillPreview = {
+              tone: "warn",
+              text: `Waits: the pool quote gives about ${formatUnits(poolOut)} ${outUnit}, below your slippage floor of ${formatUnits(floor)} ${outUnit}.`,
+            };
+          } else {
+            fillPreview = {
+              tone: "good",
+              text: isDca
+                ? `Would fill on the next due run if the pool price stays here: about ${formatUnits(poolOut)} ${outUnit} per run.`
+                : `Would fill on the next keeper tick: about ${formatUnits(poolOut)} ${outUnit} at the pool price.`,
+            };
+          }
+        } else {
+          fillPreview = { tone: "quiet", text: "Pool price is not available now, so the fill is not checked." };
+        }
+      }
+    } catch {
+      fillPreview = null;
     }
   }
 
@@ -277,6 +338,19 @@ export default function OrderForm({
           ) : (
             <p className="text-quiet">Enter an amount to see an estimate.</p>
           )}
+          {fillPreview ? (
+            <p
+              className={`mt-2 text-sm font-medium ${
+                fillPreview.tone === "good"
+                  ? "text-good"
+                  : fillPreview.tone === "warn"
+                    ? "text-warn"
+                    : "text-quiet"
+              }`}
+            >
+              {fillPreview.text} This is an estimate; the vault checks the real output on-chain.
+            </p>
+          ) : null}
           {oraclePrice7 ? (
             <p className="mono mt-1.5 text-xs text-quiet">
               Current Reflector price: {formatPrice(oraclePrice7)}

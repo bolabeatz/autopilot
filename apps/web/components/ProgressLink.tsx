@@ -1,19 +1,12 @@
 "use client";
 
-import { useEffect } from "react";
-import Link, { useLinkStatus } from "next/link";
-import { setLoading } from "@/lib/loading";
+import Link from "next/link";
+import { useRouter } from "next/navigation";
 
-function LinkPending({ id }: { id: string }) {
-  const { pending } = useLinkStatus();
-  useEffect(() => {
-    setLoading(id, pending);
-    return () => setLoading(id, false);
-  }, [id, pending]);
-  return null;
-}
-
-/** Next.js Link that drives the top loading bar while the next page loads. */
+/**
+ * Next.js Link that warms the next route on hover, focus or touch, so the route
+ * loading screen covers real data preparation on the server.
+ */
 export default function ProgressLink({
   href,
   className,
@@ -23,10 +16,18 @@ export default function ProgressLink({
   className?: string;
   children: React.ReactNode;
 }) {
+  const router = useRouter();
+  const warm = () => router.prefetch(href);
   return (
-    <Link href={href} className={className}>
+    <Link
+      href={href}
+      className={className}
+      prefetch
+      onMouseEnter={warm}
+      onFocus={warm}
+      onTouchStart={warm}
+    >
       {children}
-      <LinkPending id={`nav:${href}`} />
     </Link>
   );
 }

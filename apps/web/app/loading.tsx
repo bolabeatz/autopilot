@@ -1,27 +1,19 @@
 import NetworkBadge from "@/components/NetworkBadge";
 import SiteHeader from "@/components/SiteHeader";
-import { LoadingStatus, Sk } from "@/components/Skeletons";
+import { ListSkeleton, LoadingStatus, PriceCardSkeleton, VaultSkeleton } from "@/components/Skeletons";
 
+/** Route loading screen. The server prepares page data while this shows; no top bar is used. */
 export default function Loading() {
   return (
-    <div className="min-h-screen bg-white">
+    <div className="min-h-screen bg-page">
       <NetworkBadge />
-      <SiteHeader>
-        <span className="pr-2 text-xs text-quiet">Stellar testnet</span>
-      </SiteHeader>
-      <main className="mx-auto max-w-[860px] space-y-8 px-5 py-12">
-        <LoadingStatus label="Loading Autopilot" />
-        <div aria-hidden="true">
-          <Sk className="h-3 w-28" />
-          <Sk className="mt-4 h-12 w-full max-w-xl" />
-          <Sk className="mt-3 h-12 w-4/5 max-w-lg" />
-          <Sk className="mt-5 h-4 w-full max-w-xl" />
-          <Sk className="mt-2.5 h-4 w-11/12 max-w-lg" />
-          <div className="mt-7 flex flex-wrap gap-3">
-            <Sk className="h-11 w-36" />
-            <Sk className="h-11 w-36" />
-          </div>
-          <div className="mx-auto mt-12 h-64 w-full max-w-[520px] rounded-[26px]" />
+      <SiteHeader />
+      <main id="main-content" className="mx-auto max-w-[1120px] px-5 pb-20 pt-10 sm:px-6 sm:pt-12">
+        <LoadingStatus label="Preparing your vault" />
+        <div className="mt-5 space-y-5" aria-hidden="true">
+          <PriceCardSkeleton />
+          <VaultSkeleton />
+          <ListSkeleton rows={2} />
         </div>
       </main>
     </div>

@@ -107,7 +107,7 @@ export default function RulePicker() {
             y1={t.y0}
             x2={t.x1}
             y2={t.y1}
-            stroke={t.major ? "#9aa0a6" : "#c3c8cc"}
+            stroke={t.major ? "var(--tick-major)" : "var(--tick-minor)"}
             strokeWidth={t.major ? 1.6 : 1.1}
             strokeLinecap="round"
           />
@@ -147,11 +147,11 @@ export default function RulePicker() {
                 <path
                   d={WEDGE_PATH}
                   className="rule-wedge-fill"
-                  fill={isActive ? "#161616" : "#e6e9ea"}
-                  stroke="#f3f4f3"
+                  fill={isActive ? "var(--wedge-on)" : "var(--wedge-off)"}
+                  stroke="var(--card)"
                   strokeWidth="2"
                 />
-                <Star x={200} y={70} fill={isActive ? "#f26a1b" : "#9aa0a6"} />
+                <Star x={200} y={70} fill={isActive ? "#f26a1b" : "var(--tick-major)"} />
                 <g
                   className="rule-wedge-label"
                   style={{
@@ -168,7 +168,7 @@ export default function RulePicker() {
                     fontWeight="600"
                     letterSpacing="-0.3"
                     className="rule-wedge-text"
-                    fill={isActive ? "#fff" : "#161616"}
+                    fill={isActive ? "var(--wedge-on-text)" : "var(--wedge-text)"}
                   >
                     {t.wheel}
                   </text>
@@ -178,7 +178,7 @@ export default function RulePicker() {
           })}
         </g>
 
-        <circle cx="200" cy="200" r="66" fill="#fff" stroke="#e3e5e6" strokeWidth="1.5" />
+        <circle cx="200" cy="200" r="66" fill="var(--wheel-bg)" stroke="var(--wheel-line)" strokeWidth="1.5" />
         <g key={active} className="rule-center-text">
           <text
             x="200"
@@ -187,16 +187,16 @@ export default function RulePicker() {
             fontSize={centerSize}
             fontWeight="600"
             letterSpacing="-0.8"
-            fill="#161616"
+            fill="var(--wedge-text)"
           >
             {current.wheel}
           </text>
-          <text x="200" y="218" textAnchor="middle" fontSize="11" fill="#64696f">
+          <text x="200" y="218" textAnchor="middle" fontSize="11" fill="var(--quiet)">
             checked on-chain
           </text>
         </g>
 
-        <path className="wheel-pointer" d="M200 8 L194 19 L206 19 Z" fill="#161616" />
+        <path className="wheel-pointer" d="M200 8 L194 19 L206 19 Z" fill="var(--wedge-text)" />
       </svg>
 
       <div className="motion-pause mt-5 flex justify-center">
@@ -214,8 +214,8 @@ export default function RulePicker() {
             onClick={() => select(i)}
             className={`rule-card cursor-pointer rounded-[20px] border p-4 text-left ${
               i === active
-                ? "border-ink bg-white shadow-[0_16px_30px_-24px_rgb(20_40_60/.55)]"
-                : "border-white bg-white/70 hover:bg-white"
+                ? "border-ink bg-card shadow-[0_16px_30px_-24px_rgb(20_40_60/.55)]"
+                : "border-line bg-card/70 hover:bg-card"
             }`}
           >
             <span className="block font-semibold tracking-[-0.02em]">{t.title}</span>
