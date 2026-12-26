@@ -165,6 +165,45 @@ export function isDemoRequest(req: Request): boolean {
   return true;
 }
 
+/**
+ * Shared secret for the public host's background keeper (the Netlify scheduled function).
+ * The scheduled function sends it as `x-keeper-tick-token` to `/api/keeper/tick`.
+ */
+export function keeperTickToken(): string | null {
+  const value = process.env.KEEPER_TICK_TOKEN;
+  return value && value.length >= 24 ? value : null;
+}
+
+/**
+ * Guard for the background keeper tick. Requires `x-keeper-tick-token` to match KEEPER_TICK_TOKEN
+ * and fails closed when the token is not set. A browser call with a different Origin is rejected.
+ */
+export function isKeeperTickRequest(req: Request): boolean {
+  const token = keeperTickToken();
+  if (!token) return false;
+  const given = req.headers.get("x-keeper-tick-token");
+  if (!given) return false;
+  const a = Buffer.from(given);
+  const b = Buffer.from(token);
+  if (a.length !== b.length || !timingSafeEqual(a, b)) return false;
+  const origin = req.headers.get("origin");
+  if (origin) {
+    try {
+      if (new URL(origin).host.toLowerCase() !== (req.headers.get("host") ?? "").toLowerCase()) {
+        return false;
+      }
+    } catch {
+      return false;
+    }
+  }
+  return true;
+}
+
+/** True when the public host has a scheduled keeper and the local demo endpoints are off. */
+export function backgroundKeeperEnabled(): boolean {
+  return !demoEndpointsEnabled() && keeperTickToken() !== null;
+}
+
 export function errorMessage(err: unknown, max = 200): string {
   const text = err instanceof Error ? err.message : String(err);
   return text.replace(/\s+/g, " ").slice(0, max);
