@@ -131,12 +131,17 @@ export default function Dashboard({
       const data = await getJson<StateResponse>(`/api/state?${q}`);
       setState(data);
       setError(null);
+      // Keep the vault in the URL, so a refresh or a shared link opens it directly.
+      if (!selectedVault && data.vault) {
+        setSelectedVault(data.vault);
+        router.replace(`/app?vault=${data.vault}`, { scroll: false });
+      }
     } catch (err) {
       setError(errorText(err, "could not load vault state"));
     } finally {
       setStateLoading(false);
     }
-  }, [selectedVault, address]);
+  }, [selectedVault, address, router]);
 
   const loadPrices = useCallback(async () => {
     try {

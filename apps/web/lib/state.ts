@@ -1,4 +1,6 @@
 import {
+  factoryNextSalt,
+  factoryVaultId,
   getConfig,
   minOutFor,
   type Deployment,
@@ -54,7 +56,30 @@ export async function loadState(params: {
       throw new Error("owner must be an account address (G...)");
     }
     row = getVaultByOwner(db, params.owner);
-    if (!row) return emptyState();
+    if (!row) {
+      // Cache miss (for example after a cold start on the public host): find the
+      // owner's vaults from the factory on-chain. Every salt below next_salt is
+      // a vault, so a refresh does not lose a vault that exists on-chain.
+      const nextSalt = await factoryNextSalt(
+        chain.server,
+        chain.networkPassphrase,
+        source,
+        deployment.factory,
+      );
+      for (let salt = 0; salt < nextSalt; salt += 1) {
+        const contractId = factoryVaultId(deployment.factory, salt, chain.networkPassphrase);
+        try {
+          const config = await getConfig(chain.server, chain.networkPassphrase, source, contractId);
+          if (config.owner === params.owner) {
+            // Salts grow in creation order, so the last match is the newest vault.
+            row = upsertVault(db, { contractId, owner: config.owner, now: nowSecs() });
+          }
+        } catch {
+          // Skip a vault that cannot be read now; the next request tries again.
+        }
+      }
+      if (!row) return emptyState();
+    }
   } else {
     throw new Error("owner or vault is required");
   }
