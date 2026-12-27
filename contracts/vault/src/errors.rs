@@ -23,4 +23,5 @@ pub enum Error {
     OrderExhausted = 17,
     InvalidSwapChain = 18,
     Reentrancy = 19,
+    InvalidKeeperFee = 20,
 }

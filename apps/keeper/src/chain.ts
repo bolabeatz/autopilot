@@ -55,6 +55,7 @@ export async function fetchQuote(
 export async function submitExecute(
   chain: ChainCtx,
   vault: string,
+  feeTo: string,
   orderId: bigint,
   minOut: bigint,
   swapChainXdr: string,
@@ -64,6 +65,7 @@ export async function submitExecute(
     chain.networkPassphrase,
     chain.keeper.publicKey(),
     vault,
+    feeTo,
     orderId,
     minOut,
     swapChainXdr,

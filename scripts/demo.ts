@@ -2,12 +2,21 @@ import "dotenv/config";
 import { spawn, type ChildProcess } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { appendFileSync } from "node:fs";
-import { Keypair, rpc } from "@stellar/stellar-sdk";
+import {
+  Asset,
+  BASE_FEE,
+  Horizon,
+  Keypair,
+  Operation,
+  TransactionBuilder,
+  rpc,
+} from "@stellar/stellar-sdk";
 import {
   FRIENDBOT_URL,
   loadDeployment,
   repoPath,
   TESTNET_PASSPHRASE,
+  type Deployment,
 } from "@autopilot/sdk";
 
 const NPM = process.platform === "win32" ? "npm.cmd" : "npm";
@@ -17,27 +26,57 @@ function log(line: string): void {
   console.log(`[demo] ${line}`);
 }
 
-/** Testnet only: create a missing keeper key and fund it through Friendbot. */
-async function ensureKeeperSecret(server: rpc.Server): Promise<void> {
-  const current = process.env.KEEPER_SECRET;
-  if (current && /^S[A-Z2-7]{55}$/.test(current)) return;
-  const keeper = Keypair.random();
-  appendFileSync(repoPath(".env"), `\nKEEPER_SECRET=${keeper.secret()}\n`);
-  process.env.KEEPER_SECRET = keeper.secret();
-  log(`KEEPER_SECRET was missing; generated a testnet key ${keeper.publicKey()} and saved it in .env`);
-  log("funding the keeper with Friendbot (testnet only)");
-  const res = await fetch(`${FRIENDBOT_URL}/?addr=${encodeURIComponent(keeper.publicKey())}`);
-  if (!res.ok) throw new Error(`Friendbot failed with HTTP ${res.status}`);
-  for (let i = 0; i < 20; i += 1) {
-    try {
-      await server.getAccount(keeper.publicKey());
-      log("keeper funded");
-      return;
-    } catch {
-      await new Promise((r) => setTimeout(r, 1000));
+/** The keeper receives its fee in the quote asset (TUSDC), so it needs that trustline. */
+async function ensureKeeperTrustline(keeper: Keypair, deployment: Deployment): Promise<void> {
+  try {
+    const horizon = new Horizon.Server(deployment.horizonUrl);
+    const asset = new Asset(deployment.quoteAsset.code, deployment.quoteAsset.issuer);
+    const account = await horizon.loadAccount(keeper.publicKey());
+    const has = account.balances.some(
+      (b) =>
+        (b.asset_type === "credit_alphanum4" || b.asset_type === "credit_alphanum12") &&
+        "asset_code" in b &&
+        b.asset_code === deployment.quoteAsset.code &&
+        b.asset_issuer === deployment.quoteAsset.issuer,
+    );
+    if (has) return;
+    const tx = new TransactionBuilder(account, { fee: BASE_FEE, networkPassphrase: TESTNET_PASSPHRASE })
+      .addOperation(Operation.changeTrust({ asset }))
+      .setTimeout(60)
+      .build();
+    tx.sign(keeper);
+    await horizon.submitTransaction(tx);
+    log(`keeper ${deployment.quoteAsset.code} trustline created (needed to receive keeper fees)`);
+  } catch (err) {
+    log(
+      `could not add the keeper ${deployment.quoteAsset.code} trustline: ${err instanceof Error ? err.message : String(err)}`,
+    );
+  }
+}
+
+/** Testnet only: create a missing keeper key, fund it through Friendbot, and add its fee trustline. */
+async function ensureKeeperSecret(server: rpc.Server, deployment: Deployment): Promise<void> {
+  let current = process.env.KEEPER_SECRET;
+  if (!current || !/^S[A-Z2-7]{55}$/.test(current)) {
+    const keeper = Keypair.random();
+    appendFileSync(repoPath(".env"), `\nKEEPER_SECRET=${keeper.secret()}\n`);
+    process.env.KEEPER_SECRET = keeper.secret();
+    current = keeper.secret();
+    log(`KEEPER_SECRET was missing; generated a testnet key ${keeper.publicKey()} and saved it in .env`);
+    log("funding the keeper with Friendbot (testnet only)");
+    const res = await fetch(`${FRIENDBOT_URL}/?addr=${encodeURIComponent(keeper.publicKey())}`);
+    if (!res.ok) throw new Error(`Friendbot failed with HTTP ${res.status}`);
+    for (let i = 0; i < 20; i += 1) {
+      try {
+        await server.getAccount(keeper.publicKey());
+        log("keeper funded");
+        break;
+      } catch {
+        await new Promise((r) => setTimeout(r, 1000));
+      }
     }
   }
-  log("keeper account is not visible yet; the keeper will retry at its first tick");
+  await ensureKeeperTrustline(Keypair.fromSecret(current), deployment);
 }
 
 /** Testnet demo only: the faucet and "Run keeper now" buttons need this token. */
@@ -56,7 +95,7 @@ async function main(): Promise<void> {
     throw new Error("deployments/testnet.json has no factory. Run `npm run deploy` and `npm run seed` first.");
   }
   const server = new rpc.Server(deployment.rpcUrl);
-  await ensureKeeperSecret(server);
+  await ensureKeeperSecret(server, deployment);
   ensureDemoToken();
 
   log(`network: ${TESTNET_PASSPHRASE} (testnet only)`);

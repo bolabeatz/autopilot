@@ -538,7 +538,7 @@ export default function Dashboard({
                     <p className="mt-2 break-all text-xs leading-relaxed text-quiet">
                       Owner: <span className="mono break-all">{state.owner}</span> · max slippage{" "}
                       {(state.config.maxSlippageBps / 100).toFixed(2)}% · oracle max age{" "}
-                      {state.config.maxOracleAgeSecs} s
+                      {state.config.maxOracleAgeSecs} s · keeper fee {(state.config.keeperFeeBps / 100).toFixed(2)}%
                     </p>
                   </div>
                   <div className="flex flex-wrap items-center gap-2">
@@ -736,6 +736,7 @@ export default function Dashboard({
                   vault={walletVault}
                   xlm={xlm}
                   quoteSac={quoteSac}
+                  keeperFeeBps={state.config.keeperFeeBps}
                   oraclePrice7={prices?.oracle?.price7 ?? null}
                   poolPrice7={prices?.pool?.price7 ?? null}
                   disabled={busy !== null}

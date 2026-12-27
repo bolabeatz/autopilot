@@ -17,6 +17,7 @@ import {
   type ChainCtx,
 } from "./chain.js";
 import { refreshVault } from "./sync.js";
+import { syncVaultHistory } from "./history.js";
 import { decideOrder, isPendingBlocking, shouldRecordWaiting } from "./decide.js";
 
 export interface TickOptions {
@@ -61,6 +62,12 @@ export async function tick(db: Db, chain: ChainCtx, opts: TickOptions = {}): Pro
       await refreshVault(db, chain, vault);
     } catch (err) {
       log(`sync failed for vault ${vault.contract_id}: ${shortError(err)}`);
+    }
+    try {
+      const added = await syncVaultHistory(db, chain, vault);
+      if (added > 0) log(`history: added ${added} filled attempt(s) from chain events`);
+    } catch (err) {
+      log(`history sync failed for vault ${vault.contract_id}: ${shortError(err)}`);
     }
   }
 
@@ -189,6 +196,7 @@ export async function tick(db: Db, chain: ChainCtx, opts: TickOptions = {}): Pro
         quote: null,
         tokenInBalance,
         maxOrderXlm: opts.maxOrderXlm,
+        keeperFeeBps: config.keeperFeeBps,
         xlmToken,
       });
       if (pre.action === "not_due") {
@@ -229,6 +237,7 @@ export async function tick(db: Db, chain: ChainCtx, opts: TickOptions = {}): Pro
         quote,
         tokenInBalance,
         maxOrderXlm: opts.maxOrderXlm,
+        keeperFeeBps: config.keeperFeeBps,
         xlmToken,
       });
       if (decision.action !== "execute") {
@@ -253,6 +262,7 @@ export async function tick(db: Db, chain: ChainCtx, opts: TickOptions = {}): Pro
         result = await submitExecute(
           chain,
           vaultContractId,
+          chain.keeper.publicKey(),
           order.id,
           decision.minOut,
           decision.swapChainXdr,

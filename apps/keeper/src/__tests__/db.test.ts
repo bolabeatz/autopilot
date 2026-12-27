@@ -6,6 +6,7 @@ import {
   getActiveOrders,
   getLastAttempt,
   getLastPendingAttempt,
+  hasOkAttempt,
   insertAttempt,
   openDb,
   upsertOrder,
@@ -88,6 +89,28 @@ describe("keeper db", () => {
     expect(getLastAttempt(db, vault.id, 1n)?.reason).toBeNull();
     expect(getLastAttempt(db, vault.id, 1n)?.result).toBe("pending");
     expect(getLastPendingAttempt(db, vault.id, 1n)?.tx_hash).toBe("HASH1");
+    db.close();
+  });
+
+  it("finds a filled attempt by tx hash so event sync does not add duplicates", () => {
+    const db = openDb(tempDir());
+    const vault = upsertVault(db, { contractId: "CVAULT", owner: "GOWNER", now: 1000 });
+    insertAttempt(db, {
+      vaultId: vault.id,
+      onchainId: 1n,
+      at: 1000,
+      result: "pending",
+      txHash: "HASH1",
+    });
+    expect(hasOkAttempt(db, vault.id, "HASH1")).toBe(false);
+    insertAttempt(db, {
+      vaultId: vault.id,
+      onchainId: 1n,
+      at: 1010,
+      result: "ok",
+      txHash: "HASH1",
+    });
+    expect(hasOkAttempt(db, vault.id, "HASH1")).toBe(true);
     db.close();
   });
 });

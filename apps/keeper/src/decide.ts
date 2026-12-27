@@ -3,6 +3,7 @@ import {
   isOracleFresh,
   MAX_ORACLE_AGE_SECS,
   minOutFor,
+  netAfterKeeperFee,
   type AquariusQuote,
   type Order,
   type OraclePrice,
@@ -37,6 +38,8 @@ export interface DecideInput {
   tokenInBalance?: bigint;
   /** Soft guard in whole XLM, for sell-XLM orders. */
   maxOrderXlm?: number;
+  /** Keeper fee share of the output in bps (from the vault config). */
+  keeperFeeBps?: number;
   xlmToken: string;
 }
 
@@ -130,6 +133,19 @@ export function decideOrder(input: DecideInput): Decision {
       orderId,
       reason: "price_off_market",
       detail: `oracle floor ${oracleFloor} is above quote ${quoteOut}`,
+    };
+  }
+
+  // The vault pays the keeper fee from the output, then requires the owner's
+  // net amount to stay at or above the oracle floor. Wait if the quote fails that.
+  const feeBps = input.keeperFeeBps ?? 0;
+  const quoteNet = netAfterKeeperFee(quoteOut, feeBps);
+  if (oracleFloor > quoteNet) {
+    return {
+      action: "skip",
+      orderId,
+      reason: "price_off_market",
+      detail: `oracle floor ${oracleFloor} is above quote net ${quoteNet} after the ${feeBps} bps keeper fee`,
     };
   }
 

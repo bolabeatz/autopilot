@@ -2,6 +2,7 @@ export const BPS_DENOM = 10_000n;
 export const PRICE_DECIMALS = 7;
 export const PRICE_SCALE = 10_000_000n; // 10^7
 export const MAX_SLIPPAGE_BPS = 200;
+export const MAX_KEEPER_FEE_BPS = 100;
 
 function pow10(exp: number): bigint {
   if (!Number.isInteger(exp) || exp < 0 || exp > 38) {
@@ -61,4 +62,18 @@ export function computeOracleFloor(
 /** min_out = max(quote output, oracle floor). */
 export function minOutFor(quoteOut: bigint, oracleFloor: bigint): bigint {
   return quoteOut > oracleFloor ? quoteOut : oracleFloor;
+}
+
+/** Keeper fee taken from the swap output, in bps, rounding down (same math as the vault). */
+export function keeperFee(amountOut: bigint, feeBps: number): bigint {
+  if (!Number.isInteger(feeBps) || feeBps < 0 || feeBps > MAX_KEEPER_FEE_BPS) {
+    throw new Error(`invalid keeper fee bps: ${feeBps}`);
+  }
+  if (amountOut <= 0n) return 0n;
+  return (amountOut * BigInt(feeBps)) / BPS_DENOM;
+}
+
+/** What the owner receives after the keeper fee is taken from the swap output. */
+export function netAfterKeeperFee(amountOut: bigint, feeBps: number): bigint {
+  return amountOut - keeperFee(amountOut, feeBps);
 }

@@ -23,7 +23,8 @@ export default function AttemptsTable({
         <span className="pill pill-neutral">{attempts.length} rows</span>
       </div>
       <p className="mt-3 text-sm leading-relaxed text-body">
-        The keeper logs every try. A waiting row means no transaction was sent and no funds moved.
+        The keeper logs every try. A waiting row means no transaction was sent and no funds moved. Filled rows
+        are also read from chain events, so they survive a restart of the host.
       </p>
       {attempts.length === 0 ? (
         <p className="mt-4 text-sm text-quiet">No attempts yet. The keeper writes here on its next tick.</p>

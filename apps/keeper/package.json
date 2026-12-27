@@ -9,6 +9,7 @@
     "./chain": "./src/chain.ts",
     "./sync": "./src/sync.ts",
     "./decide": "./src/decide.ts",
+    "./history": "./src/history.ts",
     "./env": "./src/env.ts"
   },
   "dependencies": {

@@ -25,6 +25,7 @@ fn setup() -> (Env, Address, FactoryClient<'static>, Address, Pinned) {
             &pinned.quote,
             &pinned.router,
             &pinned.oracle,
+            &25u32,
         ),
     );
     let client = FactoryClient::new(&env, &factory_id);
@@ -39,6 +40,7 @@ fn constructor_stores_wasm_hash_and_pinned_config() {
     assert_eq!(client.quote_asset(), pinned.quote);
     assert_eq!(client.router(), pinned.router);
     assert_eq!(client.oracle(), pinned.oracle);
+    assert_eq!(client.keeper_fee_bps(), 25);
     assert_eq!(client.next_salt(), 0);
 }
 

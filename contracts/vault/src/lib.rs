@@ -48,6 +48,7 @@ pub struct OrderExecuted {
     pub min_out: i128,
     pub oracle_price: i128,
     pub next_run_at: u64,
+    pub fee: i128,
 }
 
 #[contractevent]
@@ -83,12 +84,16 @@ impl Vault {
         oracle: Address,
         max_slippage_bps: u32,
         max_oracle_age_secs: u64,
+        keeper_fee_bps: u32,
     ) -> Result<(), Error> {
         if max_slippage_bps > MAX_SLIPPAGE_BPS {
             return Err(Error::InvalidSlippage);
         }
         if max_oracle_age_secs == 0 || max_oracle_age_secs > MAX_ORACLE_AGE_SECS {
             return Err(Error::InvalidAmount);
+        }
+        if keeper_fee_bps > MAX_KEEPER_FEE_BPS {
+            return Err(Error::InvalidKeeperFee);
         }
         let config = Config {
             owner,
@@ -98,6 +103,7 @@ impl Vault {
             oracle,
             max_slippage_bps,
             max_oracle_age_secs,
+            keeper_fee_bps,
             paused: false,
         };
         env.storage().persistent().set(&DataKey::Config, &config);
@@ -304,10 +310,12 @@ impl Vault {
     // ------------------------------------------------------------------
 
     /// Execute one DCA run or one trigger order. Any caller may call this.
-    /// The caller supplies only `order_id`, `min_out` and `swap_chain_xdr`.
-    /// The vault checks every rule and calls the fixed router.
+    /// The caller supplies `fee_to` (the keeper bounty address), `order_id`,
+    /// `min_out` and `swap_chain_xdr`. The vault checks every rule and calls the
+    /// fixed router. A fixed fee share of the swap output goes to `fee_to`.
     pub fn execute(
         env: Env,
+        fee_to: Address,
         order_id: u64,
         min_out: i128,
         swap_chain_xdr: Bytes,
@@ -466,6 +474,22 @@ impl Vault {
             return Err(Error::RouterResultBelowMin);
         }
 
+        // Keeper fee, paid in `token_out` from the swap output to the address
+        // the caller names. The share is fixed at factory deploy and capped.
+        // The owner must still receive at least the oracle floor after the fee.
+        let fee = received
+            .checked_mul(config.keeper_fee_bps as i128)
+            .ok_or(Error::MathOverflow)?
+            .checked_div(10_000)
+            .ok_or(Error::MathOverflow)?;
+        let net = received.checked_sub(fee).ok_or(Error::MathOverflow)?;
+        if net < floor {
+            return Err(Error::SlippageTooHigh);
+        }
+        if fee > 0 {
+            token_out_client.transfer(&me, &fee_to, &fee);
+        }
+
         env.storage().instance().set(&DataKey::Locked, &false);
         Self::bump_all(&env);
 
@@ -474,13 +498,14 @@ impl Vault {
             token_in: order.token_in.clone(),
             amount_in: order.amount_in,
             token_out: order.token_out.clone(),
-            amount_out: received,
+            amount_out: net,
             min_out,
             oracle_price: price7,
             next_run_at: order.next_run_at,
+            fee,
         }
         .publish(&env);
-        Ok(received)
+        Ok(net)
     }
 
     // ------------------------------------------------------------------

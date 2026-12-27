@@ -161,17 +161,32 @@ async function main(): Promise<void> {
   log(`owner: ${owner.publicKey()}`);
 
   // 0. A classic G account needs a TUSDC trustline before it can hold TUSDC.
+  // The keeper needs one too: when an order sells XLM, the keeper fee is paid
+  // in TUSDC and the vault transfer fails without a trustline.
   {
     const horizon = new Horizon.Server(deployment.horizonUrl);
     const asset = new Asset(deployment.quoteAsset.code, deployment.quoteAsset.issuer);
-    const account = await horizon.loadAccount(owner.publicKey());
-    const tx = new TransactionBuilder(account, { fee: BASE_FEE, networkPassphrase: NETWORK_PASSPHRASE })
-      .addOperation(Operation.changeTrust({ asset }))
-      .setTimeout(60)
-      .build();
-    tx.sign(owner);
-    await horizon.submitTransaction(tx);
-    log("owner TUSDC trustline created");
+    for (const [label, kp] of [
+      ["owner", owner],
+      ["keeper (for TUSDC fees)", keeper],
+    ] as const) {
+      const account = await horizon.loadAccount(kp.publicKey());
+      const has = account.balances.some(
+        (b) =>
+          (b.asset_type === "credit_alphanum4" || b.asset_type === "credit_alphanum12") &&
+          "asset_code" in b &&
+          b.asset_code === deployment.quoteAsset.code &&
+          b.asset_issuer === deployment.quoteAsset.issuer,
+      );
+      if (has) continue;
+      const tx = new TransactionBuilder(account, { fee: BASE_FEE, networkPassphrase: NETWORK_PASSPHRASE })
+        .addOperation(Operation.changeTrust({ asset }))
+        .setTimeout(60)
+        .build();
+      tx.sign(kp);
+      await horizon.submitTransaction(tx);
+      log(`${label} TUSDC trustline created`);
+    }
   }
 
   // 1. Mint TUSDC (test token) to the owner.
@@ -241,12 +256,28 @@ async function main(): Promise<void> {
     keeperSecret: keeper.secret(),
   });
 
+  // The testnet RPC can answer with a transient error object; retry the read a few times.
+  const readOracle = async () => {
+    let last: unknown;
+    for (let attempt = 1; attempt <= 5; attempt += 1) {
+      try {
+        return await readOraclePrice(server, deployment.oracle, keeper.publicKey(), {
+          networkPassphrase: NETWORK_PASSPHRASE,
+        });
+      } catch (err) {
+        last = err;
+        const detail = err instanceof Error ? err.message : JSON.stringify(err).slice(0, 200);
+        log(`oracle read failed (attempt ${attempt}/5): ${detail}`);
+        await new Promise((r) => setTimeout(r, 2000));
+      }
+    }
+    throw last instanceof Error ? last : new Error(`oracle read failed: ${JSON.stringify(last)}`);
+  };
+
   // Move the demo pool 150 bps below (for XLM buys) or above (for XLM sells) the Reflector oracle.
   // Same logic as `npm run move-price`; it needs DEPLOY_SECRET and ADMIN_SECRET in the env.
   const alignPool = async (side: "below" | "above", why: string): Promise<void> => {
-    const oracle = await readOraclePrice(server, deployment.oracle, keeper.publicKey(), {
-      networkPassphrase: NETWORK_PASSPHRASE,
-    });
+    const oracle = await readOracle();
     const offset = side === "below" ? -POOL_OFFSET_BPS : POOL_OFFSET_BPS;
     const target = (oracle.price7 * (10_000n + offset)) / 10_000n;
     log(`align pool ${side} oracle for ${why}: oracle ${oracle.price7}, target ${target}`);
@@ -338,9 +369,7 @@ async function main(): Promise<void> {
   if (cancelled.status !== "cancelled") throw new Error(`cancel did not work: ${cancelled.status}`);
 
   // 7. Buy-the-dip trigger: 10 TUSDC -> XLM when price <= target (target set 5% above the fresh oracle price).
-  const oraclePrice = await readOraclePrice(server, deployment.oracle, keeper.publicKey(), {
-    networkPassphrase: NETWORK_PASSPHRASE,
-  });
+  const oraclePrice = await readOracle();
   log(`oracle price7: ${oraclePrice.price7} (raw ${oraclePrice.rawPrice}, updatedAt ${oraclePrice.updatedAt})`);
   const target = (oraclePrice.price7 * 105n) / 100n;
   const triggerRes = await (async () => {
@@ -394,9 +423,7 @@ async function main(): Promise<void> {
   // 150 bps above the oracle so the XLM sell quote passes the oracle floor.
   const runSellTrigger = async (kind: string, direction: "above" | "below", targetBpsOfOracle: bigint) => {
     await alignPool("above", kind);
-    const oracle = await readOraclePrice(server, deployment.oracle, keeper.publicKey(), {
-      networkPassphrase: NETWORK_PASSPHRASE,
-    });
+    const oracle = await readOracle();
     log(`${kind}: oracle price7 ${oracle.price7} (updatedAt ${oracle.updatedAt})`);
     const target = (oracle.price7 * targetBpsOfOracle) / 100n;
     const condition = direction === "above" ? ">=" : "<=";
@@ -487,6 +514,7 @@ async function main(): Promise<void> {
 }
 
 main().catch((err) => {
-  console.error(`[e2e] FAILED: ${err instanceof Error ? err.message : String(err)}`);
+  const detail = err instanceof Error ? err.message : JSON.stringify(err);
+  console.error(`[e2e] FAILED: ${detail}`);
   process.exit(1);
 });

@@ -26,6 +26,7 @@ export function decodeEvent(event: rpc.Api.EventResponse): DecodedEvent {
     data,
     txHash: event.txHash,
     ledger: event.ledger,
+    ledgerClosedAt: "ledgerClosedAt" in event ? String(event.ledgerClosedAt) : undefined,
     contractId: event.contractId ? String(event.contractId) : undefined,
   };
 }

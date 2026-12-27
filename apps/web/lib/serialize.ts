@@ -38,6 +38,7 @@ export interface ConfigJson {
   oracle: string;
   maxSlippageBps: number;
   maxOracleAgeSecs: number;
+  keeperFeeBps: number;
   paused: boolean;
 }
 

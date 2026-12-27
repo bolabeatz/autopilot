@@ -7,6 +7,7 @@ import {
   Asset,
   BASE_FEE,
   Keypair,
+  nativeToScVal,
   Operation,
   Transaction,
   TransactionBuilder,
@@ -33,6 +34,8 @@ const DEPLOYMENT_PATH = repoPath("deployments/testnet.json");
 const VAULT_WASM_PATH = repoPath("contracts/target/wasm32v1-none/release/autopilot_vault.wasm");
 const FACTORY_WASM_PATH = repoPath("contracts/target/wasm32v1-none/release/autopilot_factory.wasm");
 const STELLAR_CLI = process.env.STELLAR_CLI ?? "stellar";
+/** Keeper bounty share of each swap output, in bps (25 = 0.25%). Pinned by the factory. */
+const KEEPER_FEE_BPS = 25;
 
 function log(line: string): void {
   console.log(`[deploy] ${line}`);
@@ -233,6 +236,7 @@ async function main(): Promise<void> {
           Address.fromString(quoteAsset.sac).toScVal(),
           Address.fromString(router).toScVal(),
           Address.fromString(oracle).toScVal(),
+          nativeToScVal(KEEPER_FEE_BPS, { type: "u32" }),
         ],
       }),
     )
@@ -270,6 +274,8 @@ async function main(): Promise<void> {
         router,
         "--oracle",
         oracle,
+        "--keeper_fee_bps",
+        String(KEEPER_FEE_BPS),
       ],
       deployer.secret(),
     );

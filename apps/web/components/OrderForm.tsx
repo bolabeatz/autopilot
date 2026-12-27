@@ -73,6 +73,7 @@ export default function OrderForm({
   vault,
   xlm,
   quoteSac,
+  keeperFeeBps = 0,
   oraclePrice7,
   poolPrice7,
   disabled,
@@ -82,6 +83,7 @@ export default function OrderForm({
   vault: string;
   xlm: string;
   quoteSac: string;
+  keeperFeeBps?: number;
   oraclePrice7: string | null;
   poolPrice7: string | null;
   disabled: boolean;
@@ -257,6 +259,12 @@ export default function OrderForm({
         ))}
       </div>
       <p className="mt-4 text-sm leading-relaxed text-body">{info.help}</p>
+      {keeperFeeBps > 0 ? (
+        <p className="mt-2 text-xs leading-relaxed text-quiet">
+          Keeper fee: {(keeperFeeBps / 100).toFixed(2)}% of the output goes to whoever runs the order. The vault
+          takes it from the swap output and still checks the floor on what you receive.
+        </p>
+      ) : null}
 
       <form className="mt-5 space-y-5" onSubmit={(e) => void handleSubmit(e)}>
         <div className="grid gap-4 sm:grid-cols-2">

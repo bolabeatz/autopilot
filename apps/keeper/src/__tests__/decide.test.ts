@@ -93,6 +93,32 @@ describe("decideOrder - DCA", () => {
     });
   });
 
+  it("waits when the keeper fee would push the net output below the oracle floor", () => {
+    // Quote 9_910_000 is above the 9_900_000 floor, but a 25 bps fee (24_775)
+    // leaves 9_885_225, below the floor. The vault would revert, so wait.
+    const decision = decideOrder({
+      order: makeOrder(),
+      now: NOW,
+      price: PRICE,
+      quote: makeQuote({ amountWithFee: 9_910_000n }),
+      keeperFeeBps: 25,
+      xlmToken: XLM,
+    });
+    expect(decision).toMatchObject({ action: "skip", reason: "price_off_market" });
+  });
+
+  it("executes when the net output after the keeper fee stays above the floor", () => {
+    const decision = decideOrder({
+      order: makeOrder(),
+      now: NOW,
+      price: PRICE,
+      quote: makeQuote({ amountWithFee: 9_950_000n }),
+      keeperFeeBps: 25,
+      xlmToken: XLM,
+    });
+    expect(decision).toMatchObject({ action: "execute", minOut: 9_950_000n });
+  });
+
   it("skips with stale_oracle when the price is older than 300 s", () => {
     const decision = decideOrder({
       order: makeOrder(),

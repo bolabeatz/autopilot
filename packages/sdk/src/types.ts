@@ -34,6 +34,8 @@ export interface VaultConfig {
   oracle: string;
   maxSlippageBps: number;
   maxOracleAgeSecs: number;
+  /** Keeper bounty share of the swap output, in bps (25 = 0.25%). */
+  keeperFeeBps: number;
   paused: boolean;
 }
 
@@ -92,5 +94,7 @@ export interface DecodedEvent {
   data: Record<string, unknown>;
   txHash: string;
   ledger: number;
+  /** Ledger close time (ISO 8601), when the RPC supplies it. */
+  ledgerClosedAt?: string;
   contractId?: string;
 }

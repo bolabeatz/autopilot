@@ -278,6 +278,16 @@ export function getLastPendingAttempt(
   return row ?? null;
 }
 
+/** True when a successful attempt row already exists for this tx hash. */
+export function hasOkAttempt(db: Db, vaultDbId: number, txHash: string): boolean {
+  const row = db
+    .prepare(
+      `SELECT 1 AS found FROM attempts WHERE vault_id = ? AND tx_hash = ? AND result = 'ok' LIMIT 1`,
+    )
+    .get(vaultDbId, txHash) as { found?: number } | undefined;
+  return Boolean(row);
+}
+
 export function setKv(db: Db, key: string, value: string): void {
   db.prepare(
     "INSERT INTO kv (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value",

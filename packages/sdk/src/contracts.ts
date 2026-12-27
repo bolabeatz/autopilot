@@ -221,11 +221,13 @@ export async function executeOrder(
   networkPassphrase: string,
   source: string,
   vault: string,
+  feeTo: string,
   orderId: bigint,
   minOut: bigint,
   swapChainXdrBase64: string,
 ): Promise<Transaction> {
   return buildInvoke(server, networkPassphrase, source, vault, "execute", [
+    addr(feeTo),
     u64(orderId),
     i128(minOut),
     bytes(swapChainXdrBase64),
@@ -297,6 +299,7 @@ interface RawConfig {
   oracle: string;
   max_slippage_bps: number | string;
   max_oracle_age_secs: number | string;
+  keeper_fee_bps: number | string;
   paused: boolean;
 }
 
@@ -309,6 +312,7 @@ export function decodeConfig(raw: RawConfig): VaultConfig {
     oracle: String(raw.oracle),
     maxSlippageBps: Number(raw.max_slippage_bps),
     maxOracleAgeSecs: Number(raw.max_oracle_age_secs),
+    keeperFeeBps: Number(raw.keeper_fee_bps ?? 0),
     paused: Boolean(raw.paused),
   };
 }

@@ -3,7 +3,9 @@ import {
   applySlippageDown,
   computeOracleFloor,
   expectedOut,
+  keeperFee,
   minOutFor,
+  netAfterKeeperFee,
   normalizePrice,
 } from "../math.js";
 
@@ -83,5 +85,20 @@ describe("minOutFor", () => {
     expect(minOutFor(9_950_000n, 9_900_000n)).toBe(9_950_000n);
     expect(minOutFor(9_800_000n, 9_900_000n)).toBe(9_900_000n);
     expect(minOutFor(9_900_000n, 9_900_000n)).toBe(9_900_000n);
+  });
+});
+
+describe("keeperFee / netAfterKeeperFee", () => {
+  it("takes the fee share from the output, rounding down", () => {
+    expect(keeperFee(10_000_000n, 25)).toBe(25_000n);
+    expect(netAfterKeeperFee(10_000_000n, 25)).toBe(9_975_000n);
+    expect(keeperFee(10_000_000n, 100)).toBe(100_000n);
+    expect(keeperFee(999n, 25)).toBe(2n);
+    expect(keeperFee(10_000_000n, 0)).toBe(0n);
+  });
+
+  it("rejects a fee above the 100 bps hard cap", () => {
+    expect(() => keeperFee(10_000_000n, 101)).toThrow();
+    expect(() => keeperFee(10_000_000n, -1)).toThrow();
   });
 });

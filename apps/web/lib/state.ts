@@ -15,6 +15,7 @@ import {
   type VaultRow,
 } from "@autopilot/keeper/db";
 import { readVaultSnapshot } from "@autopilot/keeper/chain";
+import { syncVaultHistory } from "@autopilot/keeper/history";
 import {
   emptyState,
   serializeAttempt,
@@ -76,6 +77,11 @@ export async function loadState(params: {
   if (snapshot.config.owner !== row.owner) {
     row = upsertVault(db, { contractId: row.contract_id, owner: snapshot.config.owner, now });
   }
+  try {
+    await syncVaultHistory(db, chain, row);
+  } catch {
+    // Fills from chain events are best effort; cached rows still render.
+  }
 
   return {
     vault: row.contract_id,
@@ -88,6 +94,7 @@ export async function loadState(params: {
       oracle: snapshot.config.oracle,
       maxSlippageBps: snapshot.config.maxSlippageBps,
       maxOracleAgeSecs: snapshot.config.maxOracleAgeSecs,
+      keeperFeeBps: snapshot.config.keeperFeeBps,
       paused: snapshot.config.paused,
     },
     balances: {

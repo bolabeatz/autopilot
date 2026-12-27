@@ -242,6 +242,7 @@ struct Fixture {
     quote: Address,
     router_id: Address,
     oracle_id: Address,
+    fee_to: Address,
 }
 
 fn mint_mock(env: &Env, admin: &Address, token: &Address, to: &Address, amount: i128) {
@@ -273,10 +274,15 @@ fn mint_sac(env: &Env, admin: &Address, token: &Address, to: &Address, amount: i
 }
 
 fn setup() -> Fixture {
+    setup_with_fee(0)
+}
+
+fn setup_with_fee(keeper_fee_bps: u32) -> Fixture {
     let env = Env::default();
     env.ledger().set_timestamp(NOW);
     let owner = Address::generate(&env);
     let admin = Address::generate(&env);
+    let fee_to = Address::generate(&env);
 
     // XLM: MockToken registered at the native testnet XLM SAC address.
     let xlm = Address::from_str(&env, XLM_SAC_TESTNET);
@@ -298,6 +304,7 @@ fn setup() -> Fixture {
             &oracle_id,
             &MAX_SLIPPAGE_BPS,
             &DEFAULT_MAX_ORACLE_AGE,
+            &keeper_fee_bps,
         ),
     );
 
@@ -316,6 +323,7 @@ fn setup() -> Fixture {
         quote,
         router_id,
         oracle_id,
+        fee_to,
     }
 }
 
@@ -454,7 +462,7 @@ fn execute_dca_pulls_token_in_and_pays_vault() {
     let vault_quote_before = quote.balance(&f.vault_id);
 
     f.env.mock_auths(&[]);
-    let received = vault.execute(&order_id, &min_out, &chain);
+    let received = vault.execute(&f.fee_to, &order_id, &min_out, &chain);
 
     // Balance of token_out increased by exactly what the router paid.
     assert_eq!(received, payout);
@@ -546,7 +554,7 @@ fn execute_reverts_and_keeps_state_when_router_pays_below_min_out() {
     let order_before = vault.get_order(&order_id);
 
     f.env.mock_auths(&[]);
-    let result = vault.try_execute(&order_id, &9_900_000, &chain);
+    let result = vault.try_execute(&f.fee_to, &order_id, &9_900_000, &chain);
     assert_eq!(result, Err(Ok(Error::RouterResultBelowMin)));
 
     // Whole transaction reverted: balances, order and router state are unchanged.
@@ -582,7 +590,7 @@ fn execute_rejects_min_out_below_oracle_floor() {
     let order_before = vault.get_order(&order_id);
     f.env.mock_auths(&[]);
     // Oracle floor is 9_900_000. One raw unit below fails.
-    let result = vault.try_execute(&order_id, &9_899_999, &chain);
+    let result = vault.try_execute(&f.fee_to, &order_id, &9_899_999, &chain);
     assert_eq!(result, Err(Ok(Error::SlippageTooHigh)));
 
     assert_eq!(TokenClient::new(&f.env, &f.xlm).balance(&f.vault_id), 100 * XLM);
@@ -620,11 +628,11 @@ fn execute_buy_side_uses_inverted_floor_and_measures_xlm_delta() {
 
     f.env.mock_auths(&[]);
     // Below floor: rejected.
-    let result = vault.try_execute(&order_id, &98_999_999, &chain);
+    let result = vault.try_execute(&f.fee_to, &order_id, &98_999_999, &chain);
     assert_eq!(result, Err(Ok(Error::SlippageTooHigh)));
 
     // At floor: accepted.
-    let received = vault.execute(&order_id, &99_000_000, &chain);
+    let received = vault.execute(&f.fee_to, &order_id, &99_000_000, &chain);
     assert_eq!(received, 99_500_000);
     assert_eq!(quote.balance(&f.vault_id), vault_quote_before - 10_000_000);
     assert_eq!(xlm.balance(&f.vault_id), vault_xlm_before + 99_500_000);
@@ -656,7 +664,7 @@ fn execute_dca_emits_event_and_blocks_second_run_in_interval() {
     let chain = chain_xdr(&f.env, &f.xlm, &f.quote);
 
     f.env.mock_auths(&[]);
-    let received = vault.execute(&order_id, &9_900_000, &chain);
+    let received = vault.execute(&f.fee_to, &order_id, &9_900_000, &chain);
     assert_eq!(received, 9_950_000);
 
     // The last vault event is order_executed with order_id as the first topic.
@@ -681,7 +689,7 @@ fn execute_dca_emits_event_and_blocks_second_run_in_interval() {
     let quote_before = quote.balance(&f.vault_id);
     let order_before = vault.get_order(&order_id);
 
-    let second = vault.try_execute(&order_id, &9_900_000, &chain);
+    let second = vault.try_execute(&f.fee_to, &order_id, &9_900_000, &chain);
     assert_eq!(second, Err(Ok(Error::NotDue)));
     assert_eq!(xlm.balance(&f.vault_id), xlm_before);
     assert_eq!(quote.balance(&f.vault_id), quote_before);
@@ -709,7 +717,7 @@ fn execute_rejects_dca_before_next_run_at() {
 
     // Now == created_at, first run is one interval later.
     f.env.mock_auths(&[]);
-    let result = vault.try_execute(&order_id, &9_900_000, &chain);
+    let result = vault.try_execute(&f.fee_to, &order_id, &9_900_000, &chain);
     assert_eq!(result, Err(Ok(Error::NotDue)));
     assert_eq!(TokenClient::new(&f.env, &f.xlm).balance(&f.vault_id), 100 * XLM);
     assert_eq!(router.swap_count(), 0);
@@ -736,14 +744,14 @@ fn execute_trigger_above_fires_once_and_completes() {
     let chain = chain_xdr(&f.env, &f.xlm, &f.quote);
 
     f.env.mock_auths(&[]);
-    let received = vault.execute(&order_id, &9_900_000, &chain);
+    let received = vault.execute(&f.fee_to, &order_id, &9_900_000, &chain);
     assert_eq!(received, 9_950_000);
 
     let order = vault.get_order(&order_id);
     assert_eq!(order.status, Status::Completed);
 
     // One-shot: a second execute fails.
-    let second = vault.try_execute(&order_id, &9_900_000, &chain);
+    let second = vault.try_execute(&f.fee_to, &order_id, &9_900_000, &chain);
     assert_eq!(second, Err(Ok(Error::OrderNotActive)));
     assert_eq!(router.swap_count(), 1);
 }
@@ -771,14 +779,14 @@ fn execute_trigger_below_waits_for_price_drop_then_fires() {
 
     f.env.mock_auths(&[]);
     // Price is 0.10, so the below trigger is not met.
-    let result = vault.try_execute(&order_id, &7_000_000, &chain);
+    let result = vault.try_execute(&f.fee_to, &order_id, &7_000_000, &chain);
     assert_eq!(result, Err(Ok(Error::TriggerNotMet)));
     assert_eq!(router.swap_count(), 0);
 
     // Price drops to 0.08 (raw with 14 decimals = 8_000_000_000_000).
     oracle.set_price(&8_000_000_000_000, &NOW);
     // Expected 0.8 TUSDC = 8_000_000; floor at 100 bps = 7_920_000.
-    let received = vault.execute(&order_id, &7_920_000, &chain);
+    let received = vault.execute(&f.fee_to, &order_id, &7_920_000, &chain);
     assert_eq!(received, 8_000_000);
     assert_eq!(vault.get_order(&order_id).status, Status::Completed);
 }
@@ -805,14 +813,14 @@ fn execute_rejects_stale_oracle_and_expired_trigger() {
     // Oracle updated_at = NOW, max age = 300 s. At NOW + 361 it is stale.
     f.env.ledger().set_timestamp(NOW + 361);
     f.env.mock_auths(&[]);
-    let result = vault.try_execute(&dca_id, &9_900_000, &chain);
+    let result = vault.try_execute(&f.fee_to, &dca_id, &9_900_000, &chain);
     assert_eq!(result, Err(Ok(Error::StaleOracle)));
 
     // Future timestamp beyond the 60 s tolerance is also stale.
     // Order is due at NOW + 60; oracle claims NOW + 121 (61 s ahead).
     f.env.ledger().set_timestamp(NOW + 60);
     oracle.set_price(&XLM_PRICE_RAW, &(NOW + 121));
-    let result = vault.try_execute(&dca_id, &9_900_000, &chain);
+    let result = vault.try_execute(&f.fee_to, &dca_id, &9_900_000, &chain);
     assert_eq!(result, Err(Ok(Error::StaleOracle)));
     assert_eq!(router.swap_count(), 0);
 
@@ -831,7 +839,7 @@ fn execute_rejects_stale_oracle_and_expired_trigger() {
     );
     f.env.ledger().set_timestamp(NOW + 101);
     oracle.set_price(&XLM_PRICE_RAW, &(NOW + 101));
-    let result = vault.try_execute(&trigger_id, &9_900_000, &chain);
+    let result = vault.try_execute(&f.fee_to, &trigger_id, &9_900_000, &chain);
     assert_eq!(result, Err(Ok(Error::Expired)));
 }
 
@@ -856,7 +864,7 @@ fn execute_rejects_insufficient_balance() {
     let chain = chain_xdr(&f.env, &f.xlm, &f.quote);
 
     f.env.mock_auths(&[]);
-    let result = vault.try_execute(&order_id, &198_000_000, &chain);
+    let result = vault.try_execute(&f.fee_to, &order_id, &198_000_000, &chain);
     assert_eq!(result, Err(Ok(Error::InsufficientBalance)));
     assert_eq!(router.swap_count(), 0);
     assert_eq!(vault.get_order(&order_id).status, Status::Active);
@@ -891,7 +899,7 @@ fn execute_rejects_when_paused_and_after_cancel() {
     );
     vault.set_paused(&true);
     f.env.mock_auths(&[]);
-    let result = vault.try_execute(&order_id, &9_900_000, &chain);
+    let result = vault.try_execute(&f.fee_to, &order_id, &9_900_000, &chain);
     assert_eq!(result, Err(Ok(Error::Paused)));
 
     // Resume brings it back.
@@ -914,7 +922,7 @@ fn execute_rejects_when_paused_and_after_cancel() {
     );
     vault.cancel_order(&order_id);
     f.env.mock_auths(&[]);
-    let result = vault.try_execute(&order_id, &9_900_000, &chain);
+    let result = vault.try_execute(&f.fee_to, &order_id, &9_900_000, &chain);
     assert_eq!(result, Err(Ok(Error::OrderNotActive)));
     assert_eq!(router.swap_count(), 0);
 }
@@ -952,12 +960,12 @@ fn execute_rejects_bad_swap_chains() {
         f.quote.clone(),
     );
     let wrong_first: Vec<(Vec<Address>, BytesN<32>, Address)> = vec![&f.env, hop1, hop2];
-    let result = vault.try_execute(&order_id, &9_900_000, &wrong_first.to_xdr(&f.env));
+    let result = vault.try_execute(&f.fee_to, &order_id, &9_900_000, &wrong_first.to_xdr(&f.env));
     assert_eq!(result, Err(Ok(Error::InvalidSwapChain)));
 
     // Wrong final token.
     let wrong_last = chain_xdr(&f.env, &f.quote, &f.xlm);
-    let result = vault.try_execute(&order_id, &9_900_000, &wrong_last);
+    let result = vault.try_execute(&f.fee_to, &order_id, &9_900_000, &wrong_last);
     assert_eq!(result, Err(Ok(Error::InvalidSwapChain)));
 
     // More than MAX_SWAP_HOPS hops, even when the chain links correctly.
@@ -974,7 +982,7 @@ fn execute_rejects_bad_swap_chains() {
             tout,
         ));
     }
-    let result = vault.try_execute(&order_id, &9_900_000, &hops.to_xdr(&f.env));
+    let result = vault.try_execute(&f.fee_to, &order_id, &9_900_000, &hops.to_xdr(&f.env));
     assert_eq!(result, Err(Ok(Error::InvalidSwapChain)));
 
     // A hop whose pool does not contain both the input and the output token.
@@ -983,7 +991,7 @@ fn execute_rejects_bad_swap_chains() {
         BytesN::from_array(&f.env, &[9u8; 32]),
         f.quote.clone(),
     );
-    let result = vault.try_execute(&order_id, &9_900_000, &vec![&f.env, bad_hop].to_xdr(&f.env));
+    let result = vault.try_execute(&f.fee_to, &order_id, &9_900_000, &vec![&f.env, bad_hop].to_xdr(&f.env));
     assert_eq!(result, Err(Ok(Error::InvalidSwapChain)));
 
     assert_eq!(router.swap_count(), 0);
@@ -1026,9 +1034,77 @@ fn execute_uses_lower_vault_slippage_cap_for_existing_orders() {
     let chain = chain_xdr(&f.env, &f.xlm, &f.quote);
 
     f.env.mock_auths(&[]);
-    let result = vault.try_execute(&order_id, &9_920_000, &chain);
+    let result = vault.try_execute(&f.fee_to, &order_id, &9_920_000, &chain);
     assert_eq!(result, Err(Ok(Error::SlippageTooHigh)));
     assert_eq!(router.swap_count(), 0);
+}
+
+/// The keeper bounty is a fixed share of the swap output, paid to `fee_to`.
+/// The owner receives the rest, and that net amount is the return value.
+#[test]
+fn execute_pays_keeper_fee_from_swap_output_to_fee_to() {
+    let f = setup_with_fee(25);
+    let vault = VaultClient::new(&f.env, &f.vault_id);
+    let router = MockRouterClient::new(&f.env, &f.router_id);
+
+    let order_id = create_dca(
+        &f,
+        &f.xlm,
+        &f.quote,
+        10 * XLM,
+        30 * XLM,
+        60,
+        DEFAULT_SLIPPAGE_BPS,
+    );
+    // 10 XLM at 0.10 = 10_000_000 raw TUSDC. 25 bps fee = 25_000, net = 9_975_000.
+    router.set_payout(&10_000_000);
+    f.env.ledger().set_timestamp(NOW + 60);
+    let chain = chain_xdr(&f.env, &f.xlm, &f.quote);
+
+    let quote = TokenClient::new(&f.env, &f.quote);
+    let vault_before = quote.balance(&f.vault_id);
+    let keeper_before = quote.balance(&f.fee_to);
+
+    f.env.mock_auths(&[]);
+    let net = vault.execute(&f.fee_to, &order_id, &9_900_000, &chain);
+
+    assert_eq!(net, 9_975_000);
+    assert_eq!(quote.balance(&f.vault_id), vault_before + 9_975_000);
+    assert_eq!(quote.balance(&f.fee_to), keeper_before + 25_000);
+    assert_eq!(router.swap_count(), 1);
+}
+
+/// If the fee would leave the owner below the oracle floor, the whole run reverts.
+#[test]
+fn execute_rejects_when_fee_would_push_net_below_floor() {
+    let f = setup_with_fee(100); // 1% fee, the cap
+    let vault = VaultClient::new(&f.env, &f.vault_id);
+    let router = MockRouterClient::new(&f.env, &f.router_id);
+
+    let order_id = create_dca(
+        &f,
+        &f.xlm,
+        &f.quote,
+        10 * XLM,
+        30 * XLM,
+        60,
+        DEFAULT_SLIPPAGE_BPS,
+    );
+    // Floor is 9_900_000. The router pays 9_950_000, so `received >= min_out`
+    // passes, but the 1% fee (99_500) leaves 9_850_500, below the floor.
+    router.set_payout(&9_950_000);
+    f.env.ledger().set_timestamp(NOW + 60);
+    let chain = chain_xdr(&f.env, &f.xlm, &f.quote);
+
+    let quote = TokenClient::new(&f.env, &f.quote);
+    let keeper_before = quote.balance(&f.fee_to);
+
+    f.env.mock_auths(&[]);
+    let result = vault.try_execute(&f.fee_to, &order_id, &9_900_000, &chain);
+    assert_eq!(result, Err(Ok(Error::SlippageTooHigh)));
+    assert_eq!(router.swap_count(), 0);
+    assert_eq!(quote.balance(&f.fee_to), keeper_before);
+    assert_eq!(vault.get_order(&order_id).status, Status::Active);
 }
 
 // ----------------------------------------------------------------------
@@ -1047,6 +1123,7 @@ fn constructor_stores_config_and_next_order_id() {
     assert_eq!(config.oracle, f.oracle_id);
     assert_eq!(config.max_slippage_bps, MAX_SLIPPAGE_BPS);
     assert_eq!(config.max_oracle_age_secs, DEFAULT_MAX_ORACLE_AGE);
+    assert_eq!(config.keeper_fee_bps, 0);
     assert!(!config.paused);
     assert_eq!(vault.next_order_id(), 1);
     assert_eq!(vault.list_orders().len(), 0);

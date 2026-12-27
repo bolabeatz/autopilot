@@ -19,7 +19,7 @@ Testnet only. Test funds only. TUSDC is a test token.
    | `NEXT_PUBLIC_SITE_URL` | `https://<your-domain>` | used for the share card links |
 
    Leave `DEMO_ENDPOINTS` unset so the demo endpoints stay off on the public host. Leave `DEMO_TICK_TOKEN` unset too.
-4. Deploy. Then open `https://<your-domain>/app?vault=CBEPERGQ4PUIPGLZWGKE7EMWCE4PF5YBMH6J4SQSDTGQYKOT2FV6UYME` and check:
+4. Deploy. Then open `https://<your-domain>/app?vault=CBDMD5KNP6TQWC63YM7TNG6IJFJE25JQBEVHMTOHKSRJ7VD4Z7QI3VPE` and check:
    - the testnet notice is at the top;
    - oracle and pool prices show numbers (no error text);
    - the faucet buttons and "Run keeper now" are not shown;

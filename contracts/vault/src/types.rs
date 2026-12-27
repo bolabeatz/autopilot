@@ -3,6 +3,7 @@ use soroban_sdk::{contracttype, Address};
 pub const MIN_INTERVAL_SECS: u64 = 60;
 pub const DEFAULT_SLIPPAGE_BPS: u32 = 100;
 pub const MAX_SLIPPAGE_BPS: u32 = 200;
+pub const MAX_KEEPER_FEE_BPS: u32 = 100;
 pub const ORACLE_DECIMALS: u32 = 7;
 pub const DEFAULT_MAX_ORACLE_AGE: u64 = 300;
 pub const MAX_ORACLE_AGE_SECS: u64 = 300;
@@ -29,6 +30,7 @@ pub struct Config {
     pub oracle: Address,
     pub max_slippage_bps: u32,
     pub max_oracle_age_secs: u64,
+    pub keeper_fee_bps: u32,
     pub paused: bool,
 }
 

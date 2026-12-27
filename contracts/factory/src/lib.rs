@@ -9,6 +9,7 @@ use soroban_sdk::{
 };
 
 const MAX_SLIPPAGE_BPS: u32 = 200;
+const MAX_KEEPER_FEE_BPS: u32 = 100;
 const MAX_ORACLE_AGE_SECS: u64 = 300;
 const TTL_EXTEND_TO_LEDGERS: u32 = 518_400;
 const TTL_THRESHOLD_LEDGERS: u32 = 120_960;
@@ -19,6 +20,7 @@ const TTL_THRESHOLD_LEDGERS: u32 = 120_960;
 pub enum Error {
     InvalidSlippage = 1,
     InvalidOracleAge = 2,
+    InvalidKeeperFee = 3,
 }
 
 #[contracttype]
@@ -29,6 +31,7 @@ pub enum DataKey {
     QuoteAsset,
     Router,
     Oracle,
+    KeeperFeeBps,
 }
 
 #[contractevent]
@@ -46,20 +49,25 @@ pub struct Factory;
 impl Factory {
     /// Pin the vault wasm hash and the one quote asset, router and oracle that
     /// every vault from this factory must use. A vault created here cannot pick
-    /// its own venue or price feed.
+    /// its own venue or price feed. The keeper fee share is also pinned here.
     pub fn __constructor(
         env: Env,
         vault_wasm_hash: BytesN<32>,
         quote_asset: Address,
         router: Address,
         oracle: Address,
+        keeper_fee_bps: u32,
     ) {
+        if keeper_fee_bps > MAX_KEEPER_FEE_BPS {
+            panic!("keeper fee above cap");
+        }
         env.storage()
             .instance()
             .set(&DataKey::VaultWasmHash, &vault_wasm_hash);
         env.storage().instance().set(&DataKey::QuoteAsset, &quote_asset);
         env.storage().instance().set(&DataKey::Router, &router);
         env.storage().instance().set(&DataKey::Oracle, &oracle);
+        env.storage().instance().set(&DataKey::KeeperFeeBps, &keeper_fee_bps);
         env.storage().instance().set(&DataKey::NextSalt, &0u64);
         env.storage()
             .instance()
@@ -100,6 +108,11 @@ impl Factory {
             .instance()
             .get(&DataKey::Oracle)
             .expect("oracle not set");
+        let keeper_fee_bps: u32 = env
+            .storage()
+            .instance()
+            .get(&DataKey::KeeperFeeBps)
+            .expect("keeper fee not set");
         let salt_id: u64 = env
             .storage()
             .instance()
@@ -119,6 +132,7 @@ impl Factory {
                 oracle,
                 max_slippage_bps,
                 max_oracle_age_secs,
+                keeper_fee_bps,
             ),
         );
 
@@ -163,6 +177,13 @@ impl Factory {
             .instance()
             .get(&DataKey::Oracle)
             .expect("oracle not set")
+    }
+
+    pub fn keeper_fee_bps(env: Env) -> u32 {
+        env.storage()
+            .instance()
+            .get(&DataKey::KeeperFeeBps)
+            .expect("keeper fee not set")
     }
 
     pub fn next_salt(env: Env) -> u64 {
