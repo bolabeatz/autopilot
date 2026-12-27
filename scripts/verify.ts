@@ -131,7 +131,7 @@ async function main(): Promise<void> {
     log("proof check FAILED");
     process.exit(1);
   }
-  log("all proof checks passed (Stellar testnet only; TUSDC is a test token)");
+  log("all proof checks passed (Stellar testnet only; USDC on testnet has no real value)");
 }
 
 main().catch((err) => {

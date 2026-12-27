@@ -2,7 +2,7 @@
 
 This guide puts the web app on a public URL with Netlify. Netlify sets `NETLIFY=true` during the build and `SITE_ID` at runtime. On that host the demo endpoints (`/api/faucet`, `/api/keeper/tick`, `/api/demo-token`) are off by default. The read-only dashboard, order preview, proof strip, light/dark mode and share card work without secrets.
 
-Testnet only. Test funds only. TUSDC is a test token.
+Testnet only. Test funds only. USDC on testnet has no real value.
 
 Netlify runs Next.js 13.5 and later with its Next.js runtime (the OpenNext adapter, `@netlify/plugin-nextjs`). `netlify.toml` lists this plugin. Netlify installs it at build time, so `package.json` has no new dependency.
 
@@ -21,7 +21,7 @@ Netlify runs Next.js 13.5 and later with its Next.js runtime (the OpenNext adapt
    |---|---|---|
    | `DATA_DIR` | `/tmp/autopilot-data` | SQLite is a cache on a serverless host |
    | `KEEPER_SECRET` | your testnet keeper key | testnet only |
-   | `ADMIN_SECRET` | your testnet issuer key | testnet only |
+   | `ADMIN_SECRET` | your testnet faucet reserve key (sends testnet USDC) | testnet only |
    | `DEPLOY_SECRET` | your testnet sponsor key | testnet only |
    | `KEEPER_TICK_TOKEN` | random string, 24+ chars | secret; lets the scheduled keeper call `/api/keeper/tick` |
    | `NEXT_PUBLIC_SITE_URL` | `https://<your-domain>` | optional; Netlify sets `URL` for the share card links |

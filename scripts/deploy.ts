@@ -22,6 +22,9 @@ import {
   REFLECTOR_EXTERNAL_FEED,
   TESTNET_PASSPHRASE,
   TESTNET_ROUTER,
+  TESTNET_USDC_CODE,
+  TESTNET_USDC_ISSUER,
+  TESTNET_USDC_SAC,
   TESTNET_XLM_SAC,
   repoPath,
   type Deployment,
@@ -191,31 +194,20 @@ async function main(): Promise<void> {
     log(`${label} wasm hash: ${hash.toString("hex")}`);
   };
 
-  // 1. Quote asset: reuse an existing TUSDC SAC, or deploy a new one (test token).
+  // 1. Quote asset: the official Circle USDC asset on Stellar testnet (testnet asset,
+  // no real value). Its issuer key is not ours, so there is no SAC to deploy and no mint.
   const existing: Deployment | null = existsSync(DEPLOYMENT_PATH)
     ? (JSON.parse(readFileSync(DEPLOYMENT_PATH, "utf8")) as Deployment)
     : null;
-
-  let quoteAsset = existing?.quoteAsset;
-  if (!quoteAsset || !quoteAsset.sac) {
-    const issuer = ensureSecret("ADMIN_SECRET");
-    await ensureFunded(server, issuer);
-    const asset = new Asset("TUSDC", issuer.publicKey());
-    const sac = asset.contractId(NETWORK_PASSPHRASE);
-    const issuerAccount = await server.getAccount(issuer.publicKey());
-    const sacTx = new TransactionBuilder(issuerAccount, { fee: BASE_FEE, networkPassphrase: NETWORK_PASSPHRASE })
-      .addOperation(Operation.createStellarAssetContract({ asset }))
-      .setTimeout(120)
-      .build();
-    const preparedSac = await server.prepareTransaction(sacTx);
-    const sacRes = await send(server, preparedSac as Transaction, issuer);
-    log(`TUSDC SAC created: ${sac} (${sacRes.hash})`);
-    quoteAsset = { code: "TUSDC", issuer: issuer.publicKey(), sac };
-  } else {
-    log(`reusing TUSDC SAC: ${quoteAsset.sac}`);
-  }
+  const usdcSac = new Asset(TESTNET_USDC_CODE, TESTNET_USDC_ISSUER).contractId(NETWORK_PASSPHRASE);
+  if (usdcSac !== TESTNET_USDC_SAC) throw new Error("unexpected testnet USDC SAC address");
+  const quoteAsset = { code: TESTNET_USDC_CODE, issuer: TESTNET_USDC_ISSUER, sac: usdcSac };
+  log(`quote asset: official testnet ${quoteAsset.code} (${quoteAsset.sac})`);
   const router = existing?.router ?? TESTNET_ROUTER;
   const oracle = existing?.oracle ?? REFLECTOR_EXTERNAL_FEED;
+  // A new quote asset needs a new demo pool and seed; keep old ones only when the quote is unchanged.
+  const sameQuote = existing?.quoteAsset?.sac === quoteAsset.sac;
+  const defaultSeed = { xlm: "15000", quote: "1725", price: "0.115" };
 
   // 2. Upload the vault wasm (factory deploys vaults from this hash) and the factory wasm.
   await uploadWasm(wasm, "vault", wasmHash);
@@ -308,10 +300,10 @@ async function main(): Promise<void> {
     oracle,
     xlm: TESTNET_XLM_SAC,
     quoteAsset,
-    demoPool: existing?.demoPool ?? "",
-    seed: existing?.seed ?? { xlm: "50000", quote: "5000", price: "0.10" },
+    demoPool: sameQuote ? existing?.demoPool ?? "" : "",
+    seed: sameQuote ? existing?.seed ?? defaultSeed : defaultSeed,
     deployedAtLedger: factoryLedger,
-    notes: "TUSDC is a test token with no value. Testnet only.",
+    notes: "Testnet only. USDC is the official Circle USDC asset on Stellar testnet; testnet USDC has no real value.",
   };
   writeFileSync(DEPLOYMENT_PATH, `${JSON.stringify(deployment, null, 2)}\n`);
   log(`wrote deployments/testnet.json (ledger ${deployment.deployedAtLedger})`);

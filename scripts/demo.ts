@@ -26,7 +26,7 @@ function log(line: string): void {
   console.log(`[demo] ${line}`);
 }
 
-/** The keeper receives its fee in the quote asset (TUSDC), so it needs that trustline. */
+/** The keeper receives its fee in the quote asset (USDC), so it needs that trustline. */
 async function ensureKeeperTrustline(keeper: Keypair, deployment: Deployment): Promise<void> {
   try {
     const horizon = new Horizon.Server(deployment.horizonUrl);

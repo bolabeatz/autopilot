@@ -213,3 +213,71 @@ Keeper-fee proof: the limit-sell fill tx `3ee759d699e39140d8490a8caec21552610ead
 Public host keeper with the fee (2026-12-27 15:16 UTC): after the keeper-fee build went live on https://autopilot-stellar.netlify.app, the scheduled Netlify keeper function filled limit sell trigger #3 on vault `CDVLETVBAKKIH2OJVFR7N73DMLM27GBQYDKRKAFPOZW7KOZDFSMQ44S7` in tx `5afeffccbaf209cf666cf136c75e76388880ca4a84dade636dc149edcd6efc82` (ledger 6472183). Horizon reports the tx as successful with source account `GAEHJTD72ELYGBK4UWPZPGWZYBSKFURCEKGBU32G2QWDSVYYYDNCS4FW` (the keeper key set on the host). The `order_executed` event shows `min_out = 5822624`, `fee = 14556` (25 bps) and `amount_out = 5808068` raw TUSDC, so the public host keeper received its fee on-chain.
 
 Dashboard vault lookup fix (2026-12-27): a live judge run found that after a refresh on the public host the dashboard lost the new vault and showed "Create your vault", because the new vault was not in that instance's `/tmp` SQLite cache. `apps/web/lib/state.ts` now scans the factory salts on an owner cache miss and returns the owner's newest on-chain vault, and `Dashboard.tsx` writes `?vault=<C...>` into the URL once the vault loads. Verified live on 2026-12-27: `GET https://autopilot-stellar.netlify.app/api/state?owner=<owner>` returns the on-chain vault for the owner of salt 0 (`CDVLETVBAKKIH2OJVFR7N73DMLM27GBQYDKRKAFPOZW7KOZDFSMQ44S7`) without a prior vault-page visit on that instance.
+| 2026-12-27 | 6472662 | `eed8b0724966da2a777cd837945483d66810299410eeff4c70fb69283a6d40d5` | sent 50 testnet USDC to the demo owner from the faucet reserve (testnet asset, no real value) |
+| 2026-12-27 | 6472663 | `29b74e911d802555623c9361a9a123848286c6eee06282e3c4c39aeaede87687` | factory created vault CAAVTL422KAWAQV3MWQNLIQZOR2IU7RWNOHC55XD44CN35J4TGO6MHP6 |
+| 2026-12-27 | 6472664 | `20ae61e8ce25ed1e5f748040b9d905ad41f1c7b52d53944eeec06504509f3883` | owner deposited 100 XLM into the vault |
+| 2026-12-27 | 6472665 | `2afb2d537dd17b599d85429ae06f84bfce292964ff7d3d2fb74f19bf825e2868` | owner deposited 40 testnet USDC into the vault |
+| 2026-12-27 | 6472666 | `3ac64ac2e50b17cf03370f4ff6749ce40d899a9aca0eb1f42d9dd41bfafe740d` | created DCA order #1: 10 USDC -> XLM every 60 s, budget 20 USDC |
+| 2026-12-27 | 6472714 | `c490ae3f0bb14e45bbc3f75f98b0743d48c81d2bc91758e834cadfea5f19241a` | sent 50 testnet USDC to the demo owner from the faucet reserve (testnet asset, no real value) |
+| 2026-12-27 | 6472715 | `ba82d4343554618c68160945c05181550f714b5c480cc0c127552a5709172242` | factory created vault CBMC5Y34JDH3TZYM3JZSALJUB3W6YGXBVH4GJ2F24P74MUVZIDOFQRNG |
+| 2026-12-27 | 6472716 | `196165c663c2207c7d3c51e176bb97fa4005f20a676c56c17de5dc06de96fe3d` | owner deposited 100 XLM into the vault |
+| 2026-12-27 | 6472717 | `f2d0ef9294bbd817a643cf5b731faaabb281c3fdf4d1699ee5e9d6ee9a04b762` | owner deposited 40 testnet USDC into the vault |
+| 2026-12-27 | 6472718 | `c480a7a368bdbf0003cc6227a0b33e661b40f7104dfd5ca7cbfbfd24f2f6921e` | created DCA order #1: 10 USDC -> XLM every 60 s, budget 20 USDC |
+| 2026-12-27 | 6472733 | `e1688526fbfcbae55b10b99278877bb2d11d497caf92c68e9d486bea24f7ce1b` | keeper filled DCA order #1 (10 USDC -> XLM) with no manual execute call |
+| 2026-12-27 | 6472734 | `7e83029e6e71e86ce11590975693b7f1b05ee025db1113e72d06738bd55d0899` | owner cancelled DCA order #1 |
+| 2026-12-27 | 6472735 | `85b7307eaab84da97f4c74311f61a74db9c925c7752b6ead4d26fe3036a32030` | created buy-the-dip trigger #2: buy XLM with 10 USDC when price7 <= 1209156 |
+| 2026-12-27 | 6472846 | `54a401ae779de95a19bb6c3af0457ec0fc1ec00745680a86d8427caa38c52a62` | sent 50 testnet USDC to the demo owner from the faucet reserve (testnet asset, no real value) |
+| 2026-12-27 | 6472847 | `71c7addecbcdb1ddb1495c1bbf5d162d33dd24df2846370f936af5bfd3ef3d8a` | factory created vault CCMLMOXQOH5FDC77CV3IPXXMBB3U54UF3S7XNXG7X2WRMV7RU6A7ICVE |
+| 2026-12-27 | 6472848 | `97d7b4a22d45e29033946fe61259381248ce5a116b4d14e16bd6616c80b28731` | owner deposited 100 XLM into the vault |
+| 2026-12-27 | 6472849 | `2530272261b71cfddc77df329db2c80e4231422b1fc69de1e34e451056ce68e6` | owner deposited 40 testnet USDC into the vault |
+| 2026-12-27 | 6472850 | `5a004a67d96a1e1662161aa0a51d98c8e05364f8e94916213d55f9a41994fc28` | created DCA order #1: 10 USDC -> XLM every 60 s, budget 20 USDC |
+| 2026-12-27 | 6472864 | `9071a36cf9122602fc2ab061fc6d4e2b50d75a64f2e37a4ed10ad3523dc26006` | keeper filled DCA order #1 (10 USDC -> XLM) with no manual execute call |
+| 2026-12-27 | 6472865 | `59bc6c55a0ea85ce70e68f62f3e0dceff0455e5f46140558c5e8a6a572077c35` | owner cancelled DCA order #1 |
+| 2026-12-27 | 6472866 | `574bf8d416ef62b67393231174d8bcf3792e443b2943286359ad94d46f9c340f` | created buy-the-dip trigger #2: buy XLM with 10 USDC when price7 <= 1208442 |
+| 2026-12-27 | 6472868 | `31ca7b91d2063dcf8a2eb938478bd84ee3c0346b6a68eedbc0c441e1f516e4c4` | keeper filled buy-the-dip trigger #2 |
+| 2026-12-27 | 6472869 | `daadc18f9081d45e0f6f8c4f5b94bc5be001a1739768c62d15f5d4987f28cfd7` | created limit sell trigger #3: sell 5 XLM for USDC when price7 >= 1093353 |
+| 2026-12-27 | 6472871 | `5f842f18b8b817bb3a32d7f6c2e8a502cf668611f01e3ec1ba6dc93a76a4955c` | keeper filled limit sell trigger #3 (5 XLM -> USDC, price7 >= 1093353) |
+| 2026-12-27 | 6472872 | `c3c47558e2c6771e62ee54d616df9243093d4ac767467f63911199e52aea7f34` | created stop-loss trigger #4: sell 5 XLM for USDC when price7 <= 1208442 |
+| 2026-12-27 | 6472874 | `bf7bf2f8a1e5bd19ce05b743bbf59d9d6febc4f716d1e93f09c10322e50c47fb` | keeper filled stop-loss trigger #4 (5 XLM -> USDC, price7 <= 1208442) |
+| 2026-12-27 | 6472875 | `3b456b5bf45658966f729704235652f5c29cc64ea84323dfdb5c7127fa4aa4e5` | owner withdrew 239713060 raw USDC from the vault |
+| 2026-12-27 | 6472876 | `ce68ea27e38ce759b1a5af434487eba815aa58668b07ba06c8150775fc9abb5b` | owner withdrew 2675962633 raw XLM from the vault |
+| 2026-12-27 | 6472883 | `d9da9a3dab71e1f4de6d4148eae3c373a8e507dd74a3af9be1120076d4349843` | sent 50 testnet USDC to the demo owner from the faucet reserve (testnet asset, no real value) |
+| 2026-12-27 | 6472884 | `7e199ec73f8f9670618d39156ba9067311eb6d1dee16862f2bf9b60680f54996` | factory created vault CD5LPA2JF3EG5AUVAU6FKKDP2TT4VAQLWT7X2NOJ7SNTEDUVYUPLNQPK |
+| 2026-12-27 | 6472885 | `e18e21436f572f292b5b27bbc5f15895f63197acc9a46d6c36cc611c9e200508` | owner deposited 100 XLM into the vault |
+| 2026-12-27 | 6472886 | `7820c05bb057ffe57b0c0a97dbdc22474d7cbfbdccfc5cb196e6f3bac35eff62` | owner deposited 40 testnet USDC into the vault |
+| 2026-12-27 | 6472887 | `96288aa44a6f2f5d1acb9155e01b55e7c4635d403ba9b34a98758187df6270ba` | created DCA order #1: 10 USDC -> XLM every 60 s, budget 20 USDC |
+| 2026-12-27 | 6472706 | `96949cdd9792c6920a1f1dafeec8ed20bed35b576d2114797f14c07247261171` | vault wasm uploaded (swap chains up to 4 hops, for testnet USDC routes) |
+| 2026-12-27 | 6472707 | `4c4bca721e58b4da3681d36b56450970819286dc7c337ee0bf8e218cf7a7463d` | factory `CA6MFBPDNSALJR6GTBTSVBIE6TY2FPXFEWWYSFB2DMTS7HW6JOK5CSFG` deployed with official testnet USDC quote asset and 25 bps keeper fee |
+| 2026-12-27 | 6472814 | `febb3bc41e9fe0740a99a724551f59368f8f4088a85a5ae7b1daf9d5c0435728` | created concentrated XLM/USDC pool (0.10% fee) on the Aquarius router |
+| 2026-12-27 | 6472825 | `ddaa5e0973e50015fa60bfff4fb7b79ff753b1346ce4f0db0dad2ec5d01976c9` | bought testnet USDC with XLM on Aquarius for the demo pool seed (testnet asset, no real value) |
+| 2026-12-27 | 6472827 | `dbdf3bc5ce9e2178a3ed64729dfbe546436f92f76c4621badb8726181b9b41ca` | deposited 2,000 testnet USDC + 18,000 XLM into the concentrated demo pool (about 9.0 XLM per USDC) |
+| 2026-12-27 | 6472901 | `f12f68f407dacf632dfad5f678d45cb0dfbf2b2e29c0ba77dda9450767373d51` | keeper filled DCA order #1 (10 USDC -> XLM) with no manual execute call |
+| 2026-12-27 | 6472902 | `76a57a546c11eed0f5b80fa52b90be79a5c0fa23f193fdaf63a29f75782bdf68` | owner cancelled DCA order #1 |
+| 2026-12-27 | 6472903 | `8528a49f9704cc7cbb82f02efc7ab740d1268dab36b311a4aab34bf4fec40781` | created buy-the-dip trigger #2: buy XLM with 10 USDC when price7 <= 1209403 |
+| 2026-12-27 | 6472904 | `67c548705329959b76c790b5a0ff89d8bceb0539a1d6e518f55fb93afa123c82` | keeper filled buy-the-dip trigger #2 |
+| 2026-12-27 | 6472905 | `295bec9362b0dba75c3b5dd5ecd58fdbca5f09c1c91fb5b118f4c8b6bb5563f2` | created limit sell trigger #3: sell 5 XLM for USDC when price7 >= 1094222 |
+| 2026-12-27 | 6472906 | `6ae82fb8cbf8260540937c640c37ad02411c44b97a50302555dfc5190d43271b` | keeper filled limit sell trigger #3 (5 XLM -> USDC, price7 >= 1094222) |
+| 2026-12-27 | 6472907 | `0b81becf18c7edf6199cdcc263a6a3344e6108baa12a61bccd5d24c38108cdde` | created stop-loss trigger #4: sell 5 XLM for USDC when price7 <= 1209403 |
+| 2026-12-27 | 6472909 | `37430871b59123f2f123ec1a19620eb40136260fd5343c1d4452ba3c78c73ddc` | keeper filled stop-loss trigger #4 (5 XLM -> USDC, price7 <= 1209403) |
+| 2026-12-27 | 6472910 | `1e99b1ace9b1b5d8dec124c47661052c85da19b2b34083749860c2cec7f1eaac` | owner withdrew 238189199 raw USDC from the vault |
+| 2026-12-27 | 6472911 | `480e7702f81d92c287a9b6cbe012b075e4c99b3686954929333e075e6991ea97` | owner withdrew 2641173977 raw XLM from the vault |
+| 2026-12-27 | 6472995 | `57967b977d15e41e2d478f33be9d1661da06a5b582db3b0834bcb0c0398bcd39` | demo pool position withdrawn to re-seed deeper at a higher price (2039.98 testnet USDC + 17,647.40 XLM returned) |
+| 2026-12-27 | 6472996 | `b77a9561d9fd29cb77e8be9948374b9598e2a8a05ca6041edc218cfbe77431fc` | bought testnet USDC with XLM on Aquarius to reach the 3,000 USDC seed |
+| 2026-12-27 | 6473006 | `28353b08e8672038d54f65bcd4c98bb7a8b57fe3541f23d7299c827d068ef13a` | deposited 3,000 testnet USDC + 27,450 XLM as a full-range concentrated position (about 9.15 XLM per USDC) |
+| 2026-12-27 | 6473024 | `e7ea951532f950c27b1e336b7f17089ba0c7ccaccb52394411f267fff03d42ae` | sent 50 testnet USDC to the demo owner from the faucet reserve (testnet asset, no real value) |
+| 2026-12-27 | 6473025 | `9a886dbcf5074a3f71ca14754b3c1da244d5d96b9c214661e4c34e2a0f478ea6` | factory created vault CBUDCZZO33IDJD3JIYXWVEN7D3BVQ2DFQLU4N5KRGOU2D756CWKUJFWL |
+| 2026-12-27 | 6473026 | `4b8107076cd897ae2081dae22d97fef029734f0374855cee9f3ca667b29999d8` | owner deposited 100 XLM into the vault |
+| 2026-12-27 | 6473017 | `141e87ce1d9180d7f57836d567f5051ed61a7ec193a62a4f27dbb11ad2eebed5` | bought testnet USDC with XLM on Aquarius to top up the faucet reserve |
+| 2026-12-27 | 6473018 | `218ee4a16cfd9f513167cdd5de530f98484013c27871e05f96db3be9e8272fe6` | sent 150 testnet USDC to the faucet account, restoring the 1,000 USDC reserve |
+| 2026-12-27 | 6473027 | `8584a5f023c84c8b52481d7810a99da861bca704a24696c7f9d2634e9237ede9` | owner deposited 40 testnet USDC into the vault |
+| 2026-12-27 | 6473028 | `c98138fd25a9f05c3ac4e074d73fb33a102e0bcff0f6425cba3f6588291d7601` | created DCA order #1: 10 USDC -> XLM every 60 s, budget 20 USDC |
+| 2026-12-27 | 6473043 | `5d7b51e4905c6f59915b3607e60156d240a4598b662b2e41f8bd8fe6ea5d5265` | keeper filled DCA order #1 (10 USDC -> XLM) with no manual execute call |
+| 2026-12-27 | 6473044 | `fd07b1f4d2d4ca5cfb9a4b8e3928d2114764d9927ad9cf570bca94db6102069b` | owner cancelled DCA order #1 |
+| 2026-12-27 | 6473045 | `67e7f073c8ad15d07f24d9affeedf901b09f2d1d2aff35485cff812ed3c1d624` | created buy-the-dip trigger #2: buy XLM with 10 USDC when price7 <= 1208473 |
+| 2026-12-27 | 6473047 | `88b4a99b16bc5fb5be15e7018013b3d50bb8ea44a0e10fd92c17b4dd69a43fde` | keeper filled buy-the-dip trigger #2 |
+| 2026-12-27 | 6473048 | `c00c300ae7acbabd2f9cf359a8796a16bdfddb2abf0dc5096528c730d3331392` | created limit sell trigger #3: sell 5 XLM for USDC when price7 >= 1093380 |
+| 2026-12-27 | 6473050 | `2f7e477812f5d62097e9b432365674ea8366c5190d1cdec905160029a9e5fcbd` | keeper filled limit sell trigger #3 (5 XLM -> USDC, price7 >= 1093380) |
+| 2026-12-27 | 6473051 | `d1b776210249e6c37076bc48c074d801db5e190af2a452ce5afd11c434f83ef9` | created stop-loss trigger #4: sell 5 XLM for USDC when price7 <= 1208473 |
+| 2026-12-27 | 6473053 | `9524bb3778cb7ddb7e0417e8b3bad269bd64369bcf10d9b08a5ba16f0aa9e249` | keeper filled stop-loss trigger #4 (5 XLM -> USDC, price7 <= 1208473) |
+| 2026-12-27 | 6473054 | `7b339627281831361ef8c07cb9a44ea5578a8d3c809c84631bdc8046f9f11b8a` | owner withdrew 237872291 raw USDC from the vault |
+| 2026-12-27 | 6473055 | `9c6dec8dfe73ee13bfc3fab3c996ef3dca4055625187180002aa60fa01e8601f` | owner withdrew 2698380627 raw XLM from the vault |

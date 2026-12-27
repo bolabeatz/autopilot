@@ -13,7 +13,7 @@ const TICKER = [
   "Oracle price under 300 s",
   "Slippage capped at 2%",
   "One vault per owner",
-  "TUSDC is a test token",
+  "USDC on testnet has no real value",
 ];
 
 const CHECKS = [
@@ -29,7 +29,7 @@ const STEPS = [
   {
     n: "1",
     title: "Create your vault",
-    body: "Connect a testnet wallet. The factory deploys a vault contract that belongs to you. Deposit XLM and TUSDC.",
+    body: "Connect a testnet wallet. The factory deploys a vault contract that belongs to you. Deposit XLM and USDC.",
   },
   {
     n: "2",
@@ -46,11 +46,15 @@ const STEPS = [
 const FAQ = [
   {
     q: "Is this mainnet?",
-    a: "No. Autopilot runs on Stellar testnet only. There are no real funds, and TUSDC is a test token with no value.",
+    a: "No. Autopilot runs on Stellar testnet only. There are no real funds, and USDC on testnet has no real value.",
   },
   {
-    q: "What is TUSDC?",
-    a: "A test token we mint on testnet. The oracle calculation treats it as pegged to 1 USD. On mainnet this would be real USDC.",
+    q: "Which USDC do you use?",
+    a: "The official Circle USDC asset on Stellar testnet (issuer GBBD47…FLA5). It is a testnet asset with no real value. The oracle calculation treats it as pegged to 1 USD.",
+  },
+  {
+    q: "The pool price differs from the oracle price. Why?",
+    a: "Testnet USDC pools are shared and can trade far from the Reflector USD price. The oracle floor is a minimum only: a fill must pay at least the floor, so a sell can pay more and a buy waits if its route pays less.",
   },
   {
     q: "Who holds my funds?",
@@ -81,10 +85,10 @@ function Device() {
           <span className="absolute -right-2 top-16 h-9 w-2.5 rounded-full bg-[#f26a1b] shadow-[inset_0_1px_0_rgb(255_255_255/.5)]" />
 
           <div className="relative overflow-hidden rounded-[26px] border-[5px] border-[#1b1c1e] bg-[#070707] px-5 pb-5 pt-6 text-white">
-            <p className="text-xs text-[#9aa0a6]">Recurring buy · TUSDC → XLM</p>
+            <p className="text-xs text-[#9aa0a6]">Recurring buy · USDC → XLM</p>
             <p className="mt-2 flex items-baseline gap-1.5">
               <span className="num text-[46px] font-semibold leading-none tracking-[-0.045em]">10.00</span>
-              <span className="text-[15px] text-[#b9bdc2]">TUSDC</span>
+              <span className="text-[15px] text-[#b9bdc2]">USDC</span>
             </p>
             <p className="mt-2 text-[13px] text-[#9aa0a6]">per run · every 5 min</p>
             <div className="mt-5 grid grid-cols-4 gap-1.5">
@@ -93,7 +97,7 @@ function Device() {
               <span className="bar-fill h-1.5 rounded-full bg-white/15" style={{ animationDelay: "1.9s" }} />
               <span className="bar-fill h-1.5 rounded-full bg-white/15" style={{ animationDelay: "2.1s" }} />
             </div>
-            <p className="mt-2.5 text-[11px] text-[#8d9297]">Runs 2 / 4 · TUSDC is a test token</p>
+            <p className="mt-2.5 text-[11px] text-[#8d9297]">Runs 2 / 4 · USDC on testnet has no real value</p>
           </div>
 
           <div className="mt-3 flex items-center gap-3 px-1 pb-1">
@@ -228,15 +232,15 @@ export default function HomePage() {
               <p className="text-xs text-[#9aa0a6]">Sample DCA order</p>
               <pre className="mono mt-3 overflow-x-auto whitespace-pre-wrap text-[12.5px] leading-6 text-[#e7e9eb] sm:text-[13.5px]">
 {`type       recurring buy (DCA)
-pair       TUSDC → XLM
-each run   10 TUSDC
+pair       USDC → XLM
+each run   10 USDC
 schedule   every 5 minutes
-budget     40 TUSDC total
+budget     40 USDC total
 checked    due time · oracle age · slippage floor · real output`}
               </pre>
             </div>
             <p className="mt-6 text-center text-sm text-quiet">
-              The vault checks every run before any swap. TUSDC is a test token.
+              The vault checks every run before any swap. USDC on testnet has no real value.
             </p>
           </div>
         </section>
@@ -279,7 +283,7 @@ checked    due time · oracle age · slippage floor · real output`}
                   <path d="M8 1v17m0 0-5-5m5 5 5-5" stroke="#64696f" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" />
                 </svg>
                 <span className="rounded-full border border-line bg-card px-4 py-2 font-mono text-xs font-medium text-body">
-                  Aquarius router swaps XLM ⇄ TUSDC
+                  Aquarius router swaps XLM ⇄ USDC
                 </span>
               </div>
             </div>
@@ -355,7 +359,7 @@ checked    due time · oracle age · slippage floor · real output`}
             <div className="relative z-10">
               <h2 className="display text-4xl sm:text-[3.4rem]">Start with one small rule.</h2>
               <p className="mt-4 text-[1.05rem] text-[#1f3443]">
-                Testnet only. Test funds only. TUSDC is a test token.
+                Testnet only. Test funds only. USDC on testnet has no real value.
               </p>
               <ProgressLink href="/app" className={`${BTN} mt-7`}>
                 Open the app

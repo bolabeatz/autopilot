@@ -18,6 +18,7 @@ import {
   formatPrice,
   formatUnits,
   isAccountId,
+  QUOTE_CODE,
   isContractId,
   reasonText,
   shortAddr,
@@ -226,7 +227,7 @@ export default function Dashboard({
 
   const demoHeaders: Record<string, string> = demoToken ? { "x-demo-tick-token": demoToken } : {};
 
-  async function faucet(asset: "xlm" | "tusdc") {
+  async function faucet(asset: "xlm" | "usdc") {
     await run("Test faucet", async () => {
       if (!address) throw new Error("connect a wallet first");
       const res = await postJson<{ ok: boolean; hash?: string; message: string }>(
@@ -256,7 +257,7 @@ export default function Dashboard({
   const viewingOther = Boolean(selectedVault) && (!address || Boolean(state?.owner && state.owner !== address));
   const xlm = state?.config?.xlm ?? "";
   const quoteSac = state?.config?.quoteAsset ?? "";
-  const quoteCode = prices?.quoteCode ?? "TUSDC";
+  const quoteCode = prices?.quoteCode ?? QUOTE_CODE;
   const walletVault = isOwner ? state?.vault : null;
 
   const testFundsPanel = (
@@ -264,9 +265,9 @@ export default function Dashboard({
       <p className="label text-quiet">Test funds · testnet only</p>
       <p className="mt-2 text-xs leading-relaxed text-quiet">
         {demoOff
-          ? "The demo faucet is off on this public host. Run the local judge quickstart (npm run demo) to mint test funds."
+          ? "The demo faucet is off on this public host. Get testnet XLM from Friendbot, then get testnet USDC from the Stellar test anchor (testanchor.stellar.org) or a swap on Aquarius. Run the local judge quickstart (npm run demo) for the one-click faucet."
           : "Get test XLM first to create a vault. The demo faucet needs the demo token that npm run demo creates."}{" "}
-        TUSDC is a test token with no value. A wallet needs the TUSDC trustline before it can hold TUSDC.
+        USDC on testnet has no real value. A wallet needs the USDC trustline before it can hold USDC.
       </p>
       <div className="mt-3 flex flex-wrap gap-2">
         {showDemoButtons ? (
@@ -294,7 +295,7 @@ export default function Dashboard({
             type="button"
             className={BTN_GHOST_SM}
             disabled={busy !== null}
-            onClick={() => void faucet("tusdc")}
+            onClick={() => void faucet("usdc")}
           >
             Get 500 test {quoteCode}
           </button>
@@ -435,7 +436,7 @@ export default function Dashboard({
               )}
             </div>
             <div className={CARD_FLAT}>
-              <p className="label text-quiet">Demo pool mid price · TUSDC is a test token</p>
+              <p className="label text-quiet">XLM/USDC pool mid price · testnet USDC has no real value</p>
               {!pricesReady ? (
                 <Sk className="mt-4 h-7 w-52 max-w-full" />
               ) : prices?.pool ? (
@@ -600,7 +601,7 @@ export default function Dashboard({
                     ) : null}
                   </div>
                   <div className="inset p-5">
-                    <p className="label text-quiet">{quoteCode} balance · test token</p>
+                    <p className="label text-quiet">{quoteCode} balance · testnet</p>
                     <p
                       key={state.balances.quote}
                       className="value-pop num mt-2 text-3xl font-semibold tracking-[-0.04em]"
@@ -687,7 +688,7 @@ export default function Dashboard({
                           value={depositAsset}
                           onChange={(e) => setDepositAsset(e.target.value as "xlm" | "quote")}
                         >
-                          <option value="quote">{quoteCode} (test token)</option>
+                          <option value="quote">{quoteCode} (testnet)</option>
                           <option value="xlm">XLM</option>
                         </select>
                       </label>
@@ -776,7 +777,7 @@ export default function Dashboard({
         </div>
 
         <footer className="mt-14 flex flex-wrap items-center justify-between gap-2 border-t border-line pt-6 text-xs text-quiet">
-          <span>Autopilot · Stellar testnet only. TUSDC is a test token.</span>
+          <span>Autopilot · Stellar testnet only. USDC on testnet has no real value.</span>
           <span>Stellar Hacks: Full Orbit</span>
         </footer>
       </main>

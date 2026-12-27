@@ -103,3 +103,16 @@ npm run move-price -- --to 0.111
 Observed on this deployment: `--to 0.111` landed 0.1110022; `--to 0.108` landed 0.1079977; `--to 0.1060` landed 0.1059957 (tx `6d8c726e91eb96cd5aa521f2b742d0c6cda7ee8e1ec317ad0b4c20bec8325a74`). After a testnet reset, re-run `npm run e2e` and re-record evidence in `docs/evidence.md`.
 
 Before a rehearsal, compare the pool mid price (app price strip, `doctor` quote, or `move-price` output) with the Reflector oracle. Buy-XLM orders (DCA buy, buy-the-dip) fill only when the pool is at or below the oracle within the order's slippage cap; sell-XLM orders (DCA sell, limit sell, stop-loss) fill only when the pool is at or above the oracle within the cap. If the oracle has drifted, run `npm run move-price -- --to <TUSDC per XLM>` to bring the pool back.
+
+## Update 2026-12-27: official testnet USDC quote asset
+
+The quote asset moved from the team-minted TUSDC test token to the official Circle testnet USDC asset (`USDC`, issuer `GBBD47IF6LWK7P7MDEVSCWR7DPUWV3NY3DTQEVFL4NAT4AQH3ZLLFLA5`, SAC `CBIELTK6YBZJU5UP2WWQEUCYKLPU6AUNZ2BQ4WWFEIE3USCIHMXQDAMA`; testnet asset, no real value). The earlier TUSDC factory `CCE3ZFK…D5R`, its pool and its vaults stay on chain and in `docs/evidence.md` as history.
+
+Measured on December 27, 2026:
+
+- The shared standard XLM/USDC pools on the Aquarius testnet router trade far from the Reflector USD oracle: 0.10% pool `CCGFVAHV…3OMU` about 0.384 USDC per XLM, 0.30% pool `CAYBMZYJ…5DJN5B` about 0.393, 1.00% pool `CDVB6O3W…MOTOD` about 0.387, while Reflector reported about 0.115 USD per XLM. `init_standard_pool` with fee 30 returned the existing shared pool, so a team-seeded standard pool cannot be created for this pair.
+- The router's multi-hop buy route (4 hops) was thin: 10 USDC -> XLM quoted 96.84 XLM before a buy, then 79.96 XLM after one 10 USDC buy, below the oracle floor (about 85.97 XLM at 100 bps). The next buy order waited with `price_off_market`. The first two USDC e2e attempts failed on this step.
+- Fix: the vault wasm now accepts swap chains of up to 4 hops (`MAX_SWAP_HOPS = 4`; the old limit was 3), and `npm run seed` creates a concentrated XLM/USDC pool on the Aquarius router (0.10% fee, tick spacing 20) and deposits 2,000 testnet USDC + 18,000 XLM through the router (full-range position, price about 9.15 XLM per USDC, about 0.1111 USDC per XLM). The USDC was bought with XLM on Aquarius (about 5,518 XLM for about 2,000 USDC at the testnet market price).
+- Result: XLM buys route to the concentrated pool (about 8.95 XLM per USDC for 10 USDC, above the oracle floor) and XLM sells route to the deep shared pool (about 0.38 USDC per XLM, far above the floor). `npm run e2e` passed twice in a row on the new factory `CA6MFB…SFG` (vault `CD5LPA2J…QPK` on the second pass).
+- The concentrated pool price drifts down as buys use it (constant product on the full-range position). With 2,000 USDC seeded, the buffer above the 100 bps floor is about 1.2% of price, roughly 100 USDC of net buys before buys start to wait again. `npm run seed` tops the pool up only when reserves fall below 80% of the seed.
+- `move-price.ts` was written for the standard TUSDC pool (deposit/withdraw quote to move reserves). It does not move the concentrated pool and is kept only for the retired TUSDC pool.

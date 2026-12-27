@@ -7,7 +7,8 @@ pub const MAX_KEEPER_FEE_BPS: u32 = 100;
 pub const ORACLE_DECIMALS: u32 = 7;
 pub const DEFAULT_MAX_ORACLE_AGE: u64 = 300;
 pub const MAX_ORACLE_AGE_SECS: u64 = 300;
-pub const MAX_SWAP_HOPS: u32 = 3;
+/// Aquarius routes on Stellar testnet can use up to 4 hops (for example USDC -> AQUA -> ... -> XLM).
+pub const MAX_SWAP_HOPS: u32 = 4;
 pub const TIME_FUTURE_TOLERANCE: u64 = 60;
 pub const MIN_ORDER_AMOUNT: i128 = 10_000_000;
 

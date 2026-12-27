@@ -21,13 +21,13 @@ const TYPES: Array<{ id: OrderType; label: string; short: string; help: string }
     id: "dca-buy",
     label: "Recurring buy (DCA)",
     short: "Recurring buy",
-    help: "Recurring buy: spend TUSDC to buy XLM on a timer. The first run is one interval after you create it.",
+    help: "Recurring buy: spend USDC to buy XLM on a timer. The first run is one interval after you create it.",
   },
   {
     id: "dca-sell",
     label: "Recurring sell (DCA)",
     short: "Recurring sell",
-    help: "Recurring sell: sell a fixed amount of XLM for TUSDC on a timer.",
+    help: "Recurring sell: sell a fixed amount of XLM for USDC on a timer.",
   },
   {
     id: "limit-sell",
@@ -45,7 +45,7 @@ const TYPES: Array<{ id: OrderType; label: string; short: string; help: string }
     id: "buy-dip",
     label: "Buy-the-dip",
     short: "Buy-the-dip",
-    help: "Spend TUSDC to buy XLM when the Reflector price is at or below your target. One-shot.",
+    help: "Spend USDC to buy XLM when the Reflector price is at or below your target. One-shot.",
   },
 ];
 
@@ -239,7 +239,7 @@ export default function OrderForm({
     <section className={CARD}>
       <h2 className="display text-3xl">Create an order</h2>
       <p className="mt-3 text-sm leading-relaxed text-body">
-        Demo size: 5–20 XLM. Slippage is capped at 2% by the vault. TUSDC is a test token.
+        Demo size: 5–20 XLM. Slippage is capped at 2% by the vault. USDC on testnet has no real value.
       </p>
 
       <div className="mt-5 flex flex-wrap gap-2">
@@ -306,7 +306,7 @@ export default function OrderForm({
           ) : (
             <>
               <label className="block text-sm">
-                <span className="label mb-1.5 block text-quiet">Target price (TUSDC per XLM)</span>
+                <span className="label mb-1.5 block text-quiet">Target price ({QUOTE_CODE} per XLM)</span>
                 <input
                   className={INPUT}
                   inputMode="decimal"

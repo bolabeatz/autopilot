@@ -1,5 +1,6 @@
 import { Horizon, Keypair } from "@stellar/stellar-sdk";
 import {
+  computeOracleFloor,
   getAquariusQuote,
   isOracleFresh,
   readOraclePrice,
@@ -68,12 +69,14 @@ export async function runHealthChecks(): Promise<HealthResult> {
     add("factory deployed", false, errorMessage(err));
   }
 
+  let oraclePrice7: bigint | null = null;
   try {
     const price = await readOraclePrice(server, deployment.oracle, source, {
       networkPassphrase: TESTNET_PASSPHRASE,
     });
     const now = Math.floor(Date.now() / 1000);
     const fresh = isOracleFresh(price.updatedAt, now, 300);
+    oraclePrice7 = price.price7;
     add(
       "oracle feed",
       fresh && price.price7 > 0n,
@@ -83,28 +86,38 @@ export async function runHealthChecks(): Promise<HealthResult> {
     add("oracle feed", false, errorMessage(err));
   }
 
+  // Both swap directions must route through Aquarius and clear the 100 bps oracle floor
+  // for a demo size. Testnet USDC pools are shared and mispriced, so the router can use
+  // different venues for sells and buys.
   try {
-    const tenXlm = 100_000_000n;
-    let big = await getAquariusQuote(deployment.xlm, deployment.quoteAsset.sac, tenXlm);
-    for (let attempt = 0; !big.success && attempt < 4; attempt += 1) {
-      await new Promise((r) => setTimeout(r, 4000));
-      big = await getAquariusQuote(deployment.xlm, deployment.quoteAsset.sac, tenXlm);
-    }
-    if (!big.success || !big.swapChainXdr) {
-      add("demo pool quote", false, "no route for 10 XLM -> TUSDC");
-    } else {
-      const small = await getAquariusQuote(deployment.xlm, deployment.quoteAsset.sac, 10_000_000n);
-      let impactBps = 0n;
-      if (small.success && small.amountWithFee > 0n) {
-        const unitSmall = small.amountWithFee;
-        const unitBig = big.amountWithFee / 10n;
-        const diff = unitSmall > unitBig ? unitSmall - unitBig : unitBig - unitSmall;
-        impactBps = (diff * 10_000n) / unitSmall;
+    if (oraclePrice7 === null || oraclePrice7 <= 0n) throw new Error("oracle price unavailable");
+    const price7 = oraclePrice7;
+    const quote = deployment.quoteAsset.code;
+    const oneUnit = 10_000_000n;
+    const tenXlm = 10n * oneUnit;
+    const tenQuote = 10n * oneUnit;
+    const quoteWithRetry = async (tokenIn: string, tokenOut: string, amount: bigint) => {
+      let q = await getAquariusQuote(tokenIn, tokenOut, amount);
+      for (let attempt = 0; !q.success && attempt < 4; attempt += 1) {
+        await new Promise((r) => setTimeout(r, 4000));
+        q = await getAquariusQuote(tokenIn, tokenOut, amount);
       }
+      return q;
+    };
+    const sell = await quoteWithRetry(deployment.xlm, deployment.quoteAsset.sac, tenXlm);
+    const buy = await quoteWithRetry(deployment.quoteAsset.sac, deployment.xlm, tenQuote);
+    if (!sell.success || !sell.swapChainXdr) {
+      add("demo pool quote", false, `no route for 10 XLM -> ${quote}`);
+    } else if (!buy.success || !buy.swapChainXdr) {
+      add("demo pool quote", false, `no route for 10 ${quote} -> XLM`);
+    } else {
+      const sellFloor = computeOracleFloor(tenXlm, price7, true, 100);
+      const buyFloor = computeOracleFloor(tenQuote, price7, false, 100);
+      const ok = sell.amountWithFee >= sellFloor && buy.amountWithFee >= buyFloor;
       add(
         "demo pool quote",
-        impactBps < 200n,
-        `10 XLM -> ${big.amountWithFee} raw TUSDC, price impact ${impactBps} bps`,
+        ok,
+        `10 XLM -> ${sell.amountWithFee} raw ${quote} (floor ${sellFloor}), 10 ${quote} -> ${buy.amountWithFee} raw XLM (floor ${buyFloor})`,
       );
     }
   } catch (err) {

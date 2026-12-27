@@ -42,7 +42,7 @@ export async function GET(req: Request) {
     const pairOk =
       (token_in === xlm && token_out === quoteAsset) || (token_in === quoteAsset && token_out === xlm);
     if (!pairOk) {
-      return Response.json({ error: "only the XLM / TUSDC pair is supported" }, { status: 400 });
+      return Response.json({ error: `only the XLM / ${deployment.quoteAsset.code} pair is supported` }, { status: 400 });
     }
 
     const server = getServer(deployment);

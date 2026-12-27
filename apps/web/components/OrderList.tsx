@@ -12,7 +12,7 @@ const STATUS_STYLE: Record<string, string> = {
 
 function orderTitle(order: OrderJson, xlm: string): string {
   const sellXlm = order.tokenIn === xlm;
-  if (order.kind === "dca") return sellXlm ? "Recurring sell (XLM → TUSDC)" : "Recurring buy (TUSDC → XLM)";
+  if (order.kind === "dca") return sellXlm ? `Recurring sell (XLM → ${QUOTE_CODE})` : `Recurring buy (${QUOTE_CODE} → XLM)`;
   if (sellXlm) return order.triggerDir === "above" ? "Limit sell" : "Stop-loss";
   return "Buy-the-dip";
 }

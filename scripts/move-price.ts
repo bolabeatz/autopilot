@@ -38,7 +38,6 @@ function log(line: string): void {
 
 const addr = (value: string): xdr.ScVal => Address.fromString(value).toScVal();
 const u128 = (value: bigint): xdr.ScVal => nativeToScVal(value, { type: "u128" });
-const i128 = (value: bigint): xdr.ScVal => nativeToScVal(value, { type: "i128" });
 
 function parseUnits(value: string, decimals = DECIMALS): bigint {
   if (!/^\d+(\.\d+)?$/.test(value)) throw new Error(`invalid decimal: ${value}`);
@@ -124,30 +123,51 @@ async function ensureTrustline(horizon: Horizon.Server, kp: Keypair, asset: Asse
   await horizon.submitTransaction(tx);
 }
 
-/** Make sure `user` holds at least `need` quote tokens. Admin is the issuer and can mint test tokens. */
+/**
+ * Swap XLM to the quote asset until `user` holds at least `need` raw units.
+ * The official testnet USDC issuer key is not ours, so the quote is bought on Aquarius.
+ */
 async function ensureQuote(
   server: rpc.Server,
   horizon: Horizon.Server,
-  admin: Keypair,
   user: Keypair,
   deployment: Deployment,
   need: bigint,
 ): Promise<void> {
   const asset = new Asset(deployment.quoteAsset.code, deployment.quoteAsset.issuer);
   await ensureTrustline(horizon, user, asset);
-  let bal = 0n;
-  try {
-    bal = await tokenBalance(server, TESTNET_PASSPHRASE, user.publicKey(), deployment.quoteAsset.sac, user.publicKey());
-  } catch {
-    bal = 0n;
+  for (let attempt = 1; attempt <= 5; attempt += 1) {
+    let bal = 0n;
+    try {
+      bal = await tokenBalance(server, TESTNET_PASSPHRASE, user.publicKey(), deployment.quoteAsset.sac, user.publicKey());
+    } catch {
+      bal = 0n;
+    }
+    if (bal >= need) return;
+    const short = need - bal;
+    const probe = parseUnits("5");
+    const probeQuote = await quoteWithRetry(deployment.xlm, deployment.quoteAsset.sac, probe);
+    if (probeQuote.amountWithFee <= 0n) throw new Error("no route from XLM to the quote asset");
+    const xlmIn = (short * probe * 105n) / (probeQuote.amountWithFee * 100n);
+    const xlmBal = await nativeBalance(horizon, user.publicKey());
+    if (xlmBal < xlmIn + KEEP_XLM) {
+      throw new Error(
+        `swap needs ${formatUnits(xlmIn + KEEP_XLM)} XLM but ${user.publicKey()} has ${formatUnits(xlmBal)} XLM`,
+      );
+    }
+    const q = await quoteWithRetry(deployment.xlm, deployment.quoteAsset.sac, xlmIn);
+    const tx = await buildInvoke(server, TESTNET_PASSPHRASE, user.publicKey(), deployment.router, "swap_chained", [
+      addr(user.publicKey()),
+      xdr.ScVal.fromXDR(q.swapChainXdr, "base64"),
+      addr(deployment.xlm),
+      u128(xlmIn),
+      u128(q.amountWithFee),
+    ]);
+    const done = await submit(server, tx, user);
+    const out = BigInt(done.returnValue as bigint);
+    log(`bought ${formatUnits(out)} ${deployment.quoteAsset.code} with ${formatUnits(xlmIn)} XLM (${done.hash})`);
   }
-  if (bal >= need) return;
-  const tx = await buildInvoke(server, TESTNET_PASSPHRASE, admin.publicKey(), deployment.quoteAsset.sac, "mint", [
-    addr(user.publicKey()),
-    i128(need - bal),
-  ]);
-  const minted = await submit(server, tx, admin);
-  log(`minted ${formatUnits(need - bal)} ${deployment.quoteAsset.code} (test token) to ${user.publicKey()} (${minted.hash})`);
+  throw new Error(`could not acquire enough ${deployment.quoteAsset.code} for the pool move`);
 }
 
 function sortTokens(addrs: string[]): string[] {
@@ -221,7 +241,7 @@ function parseArgs(argv: string[]): { to: string; toleranceBps: number } {
     else if (a === "--tolerance-bps") toleranceBps = Number(argv[i + 1]);
     else if (a.startsWith("--tolerance-bps=")) toleranceBps = Number(a.slice("--tolerance-bps=".length));
   }
-  if (!to) throw new Error("usage: npm run move-price -- --to <TUSDC per XLM> [--tolerance-bps 50]");
+  if (!to) throw new Error("usage: npm run move-price -- --to <USDC per XLM> [--tolerance-bps 50]");
   if (!Number.isInteger(toleranceBps) || toleranceBps < 0 || toleranceBps > 2000) {
     throw new Error("--tolerance-bps must be an integer from 0 to 2000");
   }
@@ -229,7 +249,7 @@ function parseArgs(argv: string[]): { to: string; toleranceBps: number } {
 }
 
 export interface MovePoolPriceOptions {
-  /** Target pool price in TUSDC per XLM, as a decimal string (max 7 decimals). */
+  /** Target pool price in USDC per XLM, as a decimal string (max 7 decimals). */
   to: string;
   /** Accept the pool if it is within this many bps of the target. Default 50. */
   toleranceBps?: number;
@@ -237,7 +257,7 @@ export interface MovePoolPriceOptions {
   log?: (line: string) => void;
 }
 
-/** Move the demo pool price to `to` TUSDC per XLM (down = sell XLM, up = buy XLM with TUSDC). */
+/** Move the demo pool price to `to` USDC per XLM (down = sell XLM, up = buy XLM with USDC). */
 export async function movePoolPrice(opts: MovePoolPriceOptions): Promise<void> {
   const { to } = opts;
   const toleranceBps = opts.toleranceBps ?? DEFAULT_TOLERANCE_BPS;
@@ -255,9 +275,7 @@ export async function movePoolPrice(opts: MovePoolPriceOptions): Promise<void> {
   const server = new rpc.Server(process.env.RPC_URL ?? deployment.rpcUrl);
   const horizon = new Horizon.Server(process.env.HORIZON_URL ?? deployment.horizonUrl);
   const actor = secretKey("DEPLOY_SECRET");
-  const admin = secretKey("ADMIN_SECRET");
   await ensureFunded(server, actor.publicKey());
-  await ensureFunded(server, admin.publicKey());
 
   const tokens = sortTokens([deployment.quoteAsset.sac, deployment.xlm]);
   const tokenVals = tokens.map(addr);
@@ -319,7 +337,7 @@ export async function movePoolPrice(opts: MovePoolPriceOptions): Promise<void> {
         );
       }
     } else {
-      await ensureQuote(server, horizon, admin, actor, deployment, amountIn);
+      await ensureQuote(server, horizon, actor, deployment, amountIn);
     }
 
     let done: { hash: string; returnValue: unknown } | null = null;

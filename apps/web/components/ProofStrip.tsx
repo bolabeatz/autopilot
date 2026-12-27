@@ -9,7 +9,7 @@ export default function ProofStrip() {
         <div>
           <h2 className="text-xl font-semibold tracking-[-0.03em] sm:text-2xl">Real testnet transactions</h2>
           <p className="mt-1.5 text-sm leading-relaxed text-body">
-            Each row links to stellar.expert (testnet). Test funds only. TUSDC is a test token.
+            Each row links to stellar.expert (testnet). Test funds only. USDC on testnet has no real value.
           </p>
         </div>
         <p className="text-xs text-quiet">Ledger 6383502 – 6402050</p>

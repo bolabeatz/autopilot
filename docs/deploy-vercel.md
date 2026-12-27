@@ -2,7 +2,7 @@
 
 This guide puts the web app on a public URL. Vercel sets `VERCEL=1`. On that host the demo endpoints (`/api/faucet`, `/api/keeper/tick`, `/api/demo-token`) are off by default, and there is no background keeper. The read-only dashboard, order preview, proof strip, light/dark mode and share card work without secrets.
 
-Testnet only. Test funds only. TUSDC is a test token.
+Testnet only. Test funds only. USDC on testnet has no real value.
 
 ## Steps (account owner)
 
@@ -14,12 +14,12 @@ Testnet only. Test funds only. TUSDC is a test token.
    |---|---|---|
    | `DATA_DIR` | `/tmp/autopilot-data` | SQLite is a cache on a serverless host |
    | `KEEPER_SECRET` | your testnet keeper key | testnet only |
-   | `ADMIN_SECRET` | your testnet issuer key | testnet only |
+   | `ADMIN_SECRET` | your testnet faucet reserve key (sends testnet USDC) | testnet only |
    | `DEPLOY_SECRET` | your testnet sponsor key | testnet only |
    | `NEXT_PUBLIC_SITE_URL` | `https://<your-domain>` | used for the share card links |
 
    Leave `DEMO_ENDPOINTS` unset so the demo endpoints stay off on the public host. Leave `DEMO_TICK_TOKEN` unset too.
-4. Deploy. Then open `https://<your-domain>/app?vault=CBDMD5KNP6TQWC63YM7TNG6IJFJE25JQBEVHMTOHKSRJ7VD4Z7QI3VPE` and check:
+4. Deploy. Then open `https://<your-domain>/app?vault=CCMLMOXQOH5FDC77CV3IPXXMBB3U54UF3S7XNXG7X2WRMV7RU6A7ICVE` and check:
    - the testnet notice is at the top;
    - oracle and pool prices show numbers (no error text);
    - the faucet buttons and "Run keeper now" are not shown;

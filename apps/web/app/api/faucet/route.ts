@@ -15,27 +15,31 @@ export const dynamic = "force-dynamic";
 
 const bodySchema = z.object({
   address: z.string().regex(/^G[A-Z2-7]{55}$/, "address must be an account address (G...)"),
-  asset: z.enum(["xlm", "tusdc"]),
+  asset: z.enum(["xlm", "usdc"]),
 });
 
-const TUSDC_AMOUNT = 500n * 10_000_000n; // 500 TUSDC (test token), 7 decimals
+const SEND_AMOUNT = 500n * 10_000_000n; // 500 testnet USDC, 7 decimals
 /** Per-address limits for the demo faucet (in-memory, reset on server restart). */
-const MAX_MINT_PER_ADDRESS = 2n * TUSDC_AMOUNT; // 1,000 test TUSDC per address
-const MINT_COOLDOWN_SECS = 600;
+const MAX_SEND_PER_ADDRESS = 2n * SEND_AMOUNT; // 1,000 testnet USDC per address
+const SEND_COOLDOWN_SECS = 600;
 const FRIENDBOT_COOLDOWN_SECS = 60;
 
 interface FaucetState {
-  minted: Map<string, { lastAt: number; total: bigint }>;
+  sent: Map<string, { lastAt: number; total: bigint }>;
   friendbot: Map<string, number>;
 }
 
 const faucetStore = globalThis as unknown as { __autopilotFaucet?: FaucetState };
 const faucetState: FaucetState = (faucetStore.__autopilotFaucet ??= {
-  minted: new Map(),
+  sent: new Map(),
   friendbot: new Map(),
 });
 
-/** Testnet-only demo faucet: Friendbot XLM for fees, or mint test TUSDC as the issuer. */
+/**
+ * Testnet-only demo faucet: Friendbot XLM for fees, or send testnet USDC from the
+ * faucet account. The official testnet USDC issuer key is not ours, so the faucet
+ * cannot mint; `npm run seed` keeps the faucet account supplied with a USDC reserve.
+ */
 export async function POST(req: Request) {
   if (!demoEndpointsEnabled()) {
     return Response.json(
@@ -60,6 +64,7 @@ export async function POST(req: Request) {
     const { address, asset } = parsed.data;
     const deployment = getDeployment();
     const server = getServer(deployment);
+    const quoteCode = deployment.quoteAsset.code;
 
     const now = Math.floor(Date.now() / 1000);
 
@@ -87,17 +92,17 @@ export async function POST(req: Request) {
       return Response.json({ ok: true, message: "Friendbot accepted the request; XLM may arrive shortly" });
     }
 
-    const record = faucetState.minted.get(address);
+    const record = faucetState.sent.get(address);
     if (record) {
-      if (now - record.lastAt < MINT_COOLDOWN_SECS) {
+      if (now - record.lastAt < SEND_COOLDOWN_SECS) {
         return Response.json(
-          { error: `test TUSDC was already minted for this address; wait ${MINT_COOLDOWN_SECS - (now - record.lastAt)} s` },
+          { error: `testnet ${quoteCode} was already sent to this address; wait ${SEND_COOLDOWN_SECS - (now - record.lastAt)} s` },
           { status: 429 },
         );
       }
-      if (record.total + TUSDC_AMOUNT > MAX_MINT_PER_ADDRESS) {
+      if (record.total + SEND_AMOUNT > MAX_SEND_PER_ADDRESS) {
         return Response.json(
-          { error: "this address reached the demo faucet limit of 1,000 test TUSDC" },
+          { error: `this address reached the demo faucet limit of 1,000 testnet ${quoteCode}` },
           { status: 429 },
         );
       }
@@ -113,10 +118,11 @@ export async function POST(req: Request) {
       deployment.networkPassphrase,
       admin.publicKey(),
       deployment.quoteAsset.sac,
-      "mint",
+      "transfer",
       [
+        Address.fromString(admin.publicKey()).toScVal(),
         Address.fromString(address).toScVal(),
-        nativeToScVal(TUSDC_AMOUNT, { type: "i128" }),
+        nativeToScVal(SEND_AMOUNT, { type: "i128" }),
       ],
     );
     tx.sign(admin);
@@ -124,19 +130,19 @@ export async function POST(req: Request) {
     if (result.status !== "SUCCESS") {
       return Response.json(
         {
-          error: `mint failed (does the wallet have the TUSDC trustline?): ${result.error ?? result.status}`,
+          error: `transfer failed (does the wallet have the ${quoteCode} trustline, and is the faucet funded by npm run seed?): ${result.error ?? result.status}`,
         },
         { status: 400 },
       );
     }
-    faucetState.minted.set(address, {
+    faucetState.sent.set(address, {
       lastAt: now,
-      total: (record?.total ?? 0n) + TUSDC_AMOUNT,
+      total: (record?.total ?? 0n) + SEND_AMOUNT,
     });
     return Response.json({
       ok: true,
       hash: result.hash,
-      message: "Minted 500 test TUSDC (test token, no value)",
+      message: `Sent 500 testnet ${quoteCode} (no real value)`,
     });
   } catch (err) {
     return Response.json({ error: errorMessage(err, 300) }, { status: 400 });

@@ -43,20 +43,20 @@ export const metadata: Metadata = {
   metadataBase: new URL(siteUrl),
   title: "Autopilot — set-and-forget orders on Stellar (testnet)",
   description:
-    "Autopilot: recurring buys (DCA), limit sell, stop-loss and buy-the-dip on Stellar testnet. Your vault contract enforces every rule. Test funds only; TUSDC is a test token.",
+    "Autopilot: recurring buys (DCA), limit sell, stop-loss and buy-the-dip on Stellar testnet. Your vault contract enforces every rule. Test funds only; USDC on testnet has no real value.",
   openGraph: {
     type: "website",
     siteName: "Autopilot",
     title: "Autopilot — set-and-forget orders on Stellar (testnet)",
     description:
-      "Set the rule. The chain does the rest. DCA, limit sell, stop-loss and buy-the-dip on Stellar testnet. Test funds only; TUSDC is a test token.",
+      "Set the rule. The chain does the rest. DCA, limit sell, stop-loss and buy-the-dip on Stellar testnet. Test funds only; USDC on testnet has no real value.",
     url: "/",
   },
   twitter: {
     card: "summary_large_image",
     title: "Autopilot — set-and-forget orders on Stellar (testnet)",
     description:
-      "Set the rule. The chain does the rest. Testnet only. Test funds only. TUSDC is a test token.",
+      "Set the rule. The chain does the rest. Testnet only. Test funds only. USDC on testnet has no real value.",
   },
 };
 

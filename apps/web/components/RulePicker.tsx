@@ -22,7 +22,7 @@ const TYPES = [
   {
     wheel: "Buy-the-dip",
     title: "Buy-the-dip",
-    body: "Spend TUSDC to buy XLM when the oracle price falls to your target.",
+    body: "Spend USDC to buy XLM when the oracle price falls to your target.",
   },
 ];
 

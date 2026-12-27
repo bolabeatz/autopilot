@@ -94,7 +94,7 @@ export function getDb(): Db {
 
 /**
  * A funded account is needed only to simulate read-only calls.
- * Use the keeper when its key is set; otherwise the TUSDC issuer account (always funded on testnet).
+ * Use the keeper when its key is set; otherwise the quote asset issuer account (always funded on testnet).
  */
 export function readSource(deployment: Deployment): string {
   const secret = keeperSecret();

@@ -3,21 +3,21 @@
   "networkPassphrase": "Test SDF Network ; September 2015",
   "rpcUrl": "https://soroban-testnet.stellar.org",
   "horizonUrl": "https://horizon-testnet.stellar.org",
-  "factory": "CCE3ZFKP7JAVMXETFGMENXOZA5ZIYHQJYJHXFXSNUIQIIYVR4LD2AD5R",
+  "factory": "CA6MFBPDNSALJR6GTBTSVBIE6TY2FPXFEWWYSFB2DMTS7HW6JOK5CSFG",
   "router": "CBCFTQSPDBAIZ6R6PJQKSQWKNKWH2QIV3I4J72SHWBIK3ADRRAM5A6GD",
   "oracle": "CCYOZJCOPG34LLQQ7N24YXBM7LL62R7ONMZ3G6WZAAYPB5OYKOMJRN63",
   "xlm": "CDLZFC3SYJYDZT7K67VZ75HPJVIEUVNIXF47ZG2FB2RMQQVU2HHGCYSC",
   "quoteAsset": {
-    "code": "TUSDC",
-    "issuer": "GCNG6FRBXZCP6MXAYCJ6BOWHCXPSYCHVRDXEY43LHSANGBV4ZBPXUFBL",
-    "sac": "CBFJB4R6NY5BUOHNKCFDSDCTH4CZCQNKZPOHZNVINIPSQXBHYFANBHBI"
+    "code": "USDC",
+    "issuer": "GBBD47IF6LWK7P7MDEVSCWR7DPUWV3NY3DTQEVFL4NAT4AQH3ZLLFLA5",
+    "sac": "CBIELTK6YBZJU5UP2WWQEUCYKLPU6AUNZ2BQ4WWFEIE3USCIHMXQDAMA"
   },
-  "demoPool": "CDJGE5DRAJ74IOKGUWVKUF3LYPBSMX7FAXPAVE3VJOSFSBHOG23LQHWB",
+  "demoPool": "CCY6DRXAKQULTNHQNNABG4A7Y6XQRK5KJM6OCY5YVCNIQIP5XLJZZPOF",
   "seed": {
-    "xlm": "50000",
-    "quote": "5000",
-    "price": "0.10"
+    "xlm": "27450",
+    "quote": "3000",
+    "price": "0.1093"
   },
-  "deployedAtLedger": 6471865,
-  "notes": "TUSDC is a test token with no value. Testnet only."
+  "deployedAtLedger": 6472707,
+  "notes": "Testnet only. USDC is the official Circle USDC asset on Stellar testnet; testnet USDC has no real value."
 }

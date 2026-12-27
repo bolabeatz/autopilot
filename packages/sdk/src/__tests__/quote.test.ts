@@ -22,7 +22,7 @@ describe("getAquariusQuote", () => {
       success: true,
       swap_chain_xdr: "AAAA",
       pools: ["CAOY4YLS"],
-      tokens: ["native", "TUSDC:GBAK"],
+      tokens: ["native", "USDC:GBAK"],
       tokens_addresses: [TOKEN_IN, TOKEN_OUT],
       amount: 4984503,
       amount_with_fee: 4984503,

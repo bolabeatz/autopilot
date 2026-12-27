@@ -14,6 +14,14 @@ export const TESTNET_XLM_SAC = "CDLZFC3SYJYDZT7K67VZ75HPJVIEUVNIXF47ZG2FB2RMQQVU
 /** Aquarius router on testnet (spike S1). */
 export const TESTNET_ROUTER = "CBCFTQSPDBAIZ6R6PJQKSQWKNKWH2QIV3I4J72SHWBIK3ADRRAM5A6GD";
 
+/**
+ * Official Circle USDC on Stellar testnet (testnet asset, no real value).
+ * The external Reflector feed prices XLM in USD, so USDC is treated as pegged to 1 USD.
+ */
+export const TESTNET_USDC_CODE = "USDC";
+export const TESTNET_USDC_ISSUER = "GBBD47IF6LWK7P7MDEVSCWR7DPUWV3NY3DTQEVFL4NAT4AQH3ZLLFLA5";
+export const TESTNET_USDC_SAC = "CBIELTK6YBZJU5UP2WWQEUCYKLPU6AUNZ2BQ4WWFEIE3USCIHMXQDAMA";
+
 /** Reflector external feed on testnet, USD base, Asset::Other("XLM"), 14 decimals (spike S3). */
 export const REFLECTOR_EXTERNAL_FEED = "CCYOZJCOPG34LLQQ7N24YXBM7LL62R7ONMZ3G6WZAAYPB5OYKOMJRN63";
 

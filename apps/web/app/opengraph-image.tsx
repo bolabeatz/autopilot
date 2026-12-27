@@ -51,7 +51,7 @@ export default function OpengraphImage() {
             Recurring buys (DCA), limit sell, stop-loss and buy-the-dip on Stellar testnet.
           </div>
           <div style={{ fontSize: 22, color: "#24506d", fontWeight: 600 }}>
-            Testnet — test funds only. TUSDC is a test token.
+            Testnet — test funds only. USDC on testnet has no real value.
           </div>
         </div>
       </div>

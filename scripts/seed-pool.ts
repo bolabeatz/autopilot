@@ -30,9 +30,14 @@ import {
 const AQUA_SAC = "CDNVQW44C3HALYNVQ4SOBXY5EWYTGVYXX6JPESOLQDABJI5FC5LTRRUE";
 const AQUA_ISSUER = "GAHPYWLK6YRN7CVYZOO4H3VDRZ7PVF5UJGLZCSPAEIKJE2XSWF5LAGER";
 const AQUA_FEE = 10_000_000n; // 1 AQUA, 7 decimals
-const POOL_FEE_FRACTION = 30; // 0.30%
+const POOL_FEE_FRACTION = 10; // 0.10% concentrated pool, tick spacing 20
+// Full-range ticks for tick spacing 20 (inside the +-887272 bounds).
+const FULL_LOWER_TICK = -887260;
+const FULL_UPPER_TICK = 887260;
 const KEEP_XLM = 10_000_000n; // 1 XLM kept for fees
 const DECIMALS = 7;
+/** Testnet USDC kept in the faucet account (ADMIN_SECRET) for the local demo faucet: 1,000 USDC. */
+const FAUCET_RESERVE = 1000n * 10_000_000n;
 
 function log(line: string): void {
   console.log(`[seed] ${line}`);
@@ -141,38 +146,33 @@ async function safeBalance(
   }
 }
 
-async function mint(
-  server: rpc.Server,
-  admin: Keypair,
-  sac: string,
-  to: string,
-  amount: bigint,
-): Promise<string> {
-  const tx = await buildInvoke(server, TESTNET_PASSPHRASE, admin.publicKey(), sac, "mint", [
-    addr(to),
-    i128(amount),
-  ]);
-  const res = await submit(server, tx, admin);
-  return res.hash;
-}
+const aquariusApi = (): string =>
+  (process.env.AQUARIUS_API_URL ?? "https://amm-api-testnet.aqua.network/api/external/v2").replace(/\/+$/, "");
 
-/** Mint quote tokens to `to` when the balance is below `need`. Admin is the issuer. */
-async function ensureQuote(
-  server: rpc.Server,
-  horizon: Horizon.Server,
-  admin: Keypair,
-  to: Keypair,
-  deployment: Deployment,
-  need: bigint,
-): Promise<void> {
-  const asset = new Asset(deployment.quoteAsset.code, deployment.quoteAsset.issuer);
-  if (await ensureTrustline(horizon, to, asset)) {
-    log(`${deployment.quoteAsset.code} trustline created for ${to.publicKey()}`);
+/** Quote amount out through the Aquarius API with a few retries. */
+async function aquaOut(tokenIn: string, tokenOut: string, amountIn: bigint): Promise<bigint | null> {
+  const apiUrl = aquariusApi();
+  for (let attempt = 1; attempt <= 5; attempt += 1) {
+    try {
+      const res = await fetch(`${apiUrl}/find-path/`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          token_in_address: tokenIn,
+          token_out_address: tokenOut,
+          amount: amountIn.toString(),
+        }),
+      });
+      if (res.ok) {
+        const body = (await res.json()) as { success?: boolean; amount_with_fee?: string };
+        if (body.success === true && body.amount_with_fee) return BigInt(body.amount_with_fee);
+      }
+    } catch {
+      // retry below
+    }
+    await new Promise((r) => setTimeout(r, 3000));
   }
-  const bal = await safeBalance(server, to.publicKey(), deployment.quoteAsset.sac, to.publicKey());
-  if (bal >= need) return;
-  const minted = await mint(server, admin, deployment.quoteAsset.sac, to.publicKey(), need - bal);
-  log(`minted ${formatUnits(need - bal)} ${deployment.quoteAsset.code} (test token) to ${to.publicKey()} (${minted})`);
+  return null;
 }
 
 /** Swap through the Aquarius router. `user` is the source account, so the envelope signs its auth. */
@@ -184,7 +184,7 @@ async function swap(
   tokenOut: string,
   amountIn: bigint,
 ): Promise<{ hash: string; out: bigint }> {
-  const apiUrl = (process.env.AQUARIUS_API_URL ?? "https://amm-api-testnet.aqua.network/api/external/v2").replace(/\/+$/, "");
+  const apiUrl = aquariusApi();
   let quote: { success?: boolean; swap_chain_xdr?: string; amount_with_fee?: string } | null = null;
   let lastError = "no route";
   for (let attempt = 1; attempt <= 8; attempt += 1) {
@@ -224,6 +224,59 @@ async function swap(
   ]);
   const done = await submit(server, tx, user);
   return { hash: done.hash, out: BigInt(done.returnValue as bigint) };
+}
+
+/**
+ * Testnet USDC is the official Circle testnet asset, so there is no issuer mint.
+ * Buy the shortfall with XLM through the Aquarius router instead.
+ */
+async function acquireQuote(
+  server: rpc.Server,
+  horizon: Horizon.Server,
+  holder: Keypair,
+  deployment: Deployment,
+  need: bigint,
+): Promise<void> {
+  const code = deployment.quoteAsset.code;
+  const asset = new Asset(code, deployment.quoteAsset.issuer);
+  if (await ensureTrustline(horizon, holder, asset)) {
+    log(`${code} trustline created for ${holder.publicKey()}`);
+  }
+  for (let attempt = 1; attempt <= 6; attempt += 1) {
+    const bal = await safeBalance(server, holder.publicKey(), deployment.quoteAsset.sac, holder.publicKey());
+    if (bal >= need) return;
+    const short = need - bal;
+    const probeIn = parseUnits("5");
+    const probeOut = await aquaOut(deployment.xlm, deployment.quoteAsset.sac, probeIn);
+    if (!probeOut || probeOut <= 0n) throw new Error(`no Aquarius route XLM -> ${code}`);
+    let xlmIn = (short * probeIn * 105n) / (probeOut * 100n);
+    if (xlmIn < parseUnits("2")) xlmIn = parseUnits("2");
+    log(`need ${formatUnits(short)} ${code}; buying with about ${formatUnits(xlmIn)} XLM on Aquarius`);
+    await topUpXlm(server, horizon, holder, xlmIn + KEEP_XLM);
+    const res = await swap(server, holder, deployment.router, deployment.xlm, deployment.quoteAsset.sac, xlmIn);
+    log(`swap ${res.hash}: ${formatUnits(xlmIn)} XLM -> ${formatUnits(res.out)} ${code}`);
+  }
+  const bal = await safeBalance(server, holder.publicKey(), deployment.quoteAsset.sac, holder.publicKey());
+  if (bal < need) {
+    throw new Error(`could not acquire enough ${code}: have ${formatUnits(bal)}, need ${formatUnits(need)}`);
+  }
+}
+
+/** Transfer testnet USDC from one account to another (both need the USDC trustline). */
+async function sendQuote(
+  server: rpc.Server,
+  from: Keypair,
+  to: string,
+  sac: string,
+  amount: bigint,
+): Promise<string> {
+  const tx = await buildInvoke(server, TESTNET_PASSPHRASE, from.publicKey(), sac, "transfer", [
+    addr(from.publicKey()),
+    addr(to),
+    i128(amount),
+  ]);
+  const res = await submit(server, tx, from);
+  return res.hash;
 }
 
 /** Testnet-only: fund fresh accounts with Friendbot and send their XLM to `to`. */
@@ -319,13 +372,29 @@ async function main(): Promise<void> {
   const admin = secretKey("ADMIN_SECRET");
   await ensureFunded(server, seeder.publicKey());
   await ensureFunded(server, admin.publicKey());
+  const code = deployment.quoteAsset.code;
+
+  // The faucet account (ADMIN_SECRET) holds a testnet USDC reserve for the local faucet.
+  const faucetAsset = new Asset(code, deployment.quoteAsset.issuer);
+  if (await ensureTrustline(horizon, admin, faucetAsset)) {
+    log(`${code} trustline created for faucet account ${admin.publicKey()}`);
+  }
+  const faucetBal = await safeBalance(server, admin.publicKey(), deployment.quoteAsset.sac, admin.publicKey());
+  const faucetNeed = faucetBal >= FAUCET_RESERVE ? 0n : FAUCET_RESERVE - faucetBal;
+
+  const topUpFaucet = async (): Promise<void> => {
+    if (faucetNeed <= 0n) return;
+    await acquireQuote(server, horizon, seeder, deployment, faucetNeed);
+    const hash = await sendQuote(server, seeder, admin.publicKey(), deployment.quoteAsset.sac, faucetNeed);
+    log(`sent ${formatUnits(faucetNeed)} testnet ${code} to the faucet account (${hash})`);
+  };
 
   const tokens = sortTokens([deployment.quoteAsset.sac, deployment.xlm]);
   const tokenVals = tokens.map(addr);
   const quoteIdx = tokens.indexOf(deployment.quoteAsset.sac);
   const xlmIdx = tokens.indexOf(deployment.xlm);
-  const seedQuote = parseUnits(deployment.seed?.quote ?? "5000");
-  const seedXlm = parseUnits(deployment.seed?.xlm ?? "50000");
+  const seedQuote = parseUnits(deployment.seed?.quote ?? "3000");
+  const seedXlm = parseUnits(deployment.seed?.xlm ?? "27450");
   const price7 = (reserves: bigint[]): bigint => (reserves[quoteIdx] * 10_000_000n) / reserves[xlmIdx];
 
   const pools = await listPools(server, seeder.publicKey(), deployment.router, tokenVals);
@@ -334,13 +403,14 @@ async function main(): Promise<void> {
   if (existing) {
     const reserves = await readReserves(server, seeder.publicKey(), deployment.router, tokenVals, existing.indexHex);
     log(
-      `pool ${existing.pool} exists: ${formatUnits(reserves[quoteIdx])} ${deployment.quoteAsset.code}, ` +
+      `pool ${existing.pool} exists: ${formatUnits(reserves[quoteIdx])} ${code}, ` +
         `${formatUnits(reserves[xlmIdx])} XLM, price ${formatUnits(price7(reserves))}`,
     );
     // Healthy means at least 80% of the seed on both sides; demos can move the reserves a little.
     const minQuote = (seedQuote * 80n) / 100n;
     const minXlm = (seedXlm * 80n) / 100n;
     if (reserves[quoteIdx] >= minQuote && reserves[xlmIdx] >= minXlm) {
+      await topUpFaucet();
       log("pool is healthy; nothing to do");
       return;
     }
@@ -361,34 +431,38 @@ async function main(): Promise<void> {
       log("seed is full; nothing to do");
       return;
     }
-    log(`topping up: ${formatUnits(depositQuote)} ${deployment.quoteAsset.code}, ${formatUnits(depositXlm)} XLM`);
-    await ensureQuote(server, horizon, admin, seeder, deployment, depositQuote);
+    log(`topping up: ${formatUnits(depositQuote)} ${code}, ${formatUnits(depositXlm)} XLM`);
+    await acquireQuote(server, horizon, seeder, deployment, depositQuote + faucetNeed);
     await topUpXlm(server, horizon, seeder, depositXlm + KEEP_XLM);
     const desired = tokens.map((t) => (t === deployment.quoteAsset.sac ? depositQuote : depositXlm));
-    const tx = await buildInvoke(server, TESTNET_PASSPHRASE, seeder.publicKey(), deployment.router, "deposit", [
+    const tx = await buildInvoke(server, TESTNET_PASSPHRASE, seeder.publicKey(), existing.pool, "deposit_position", [
       addr(seeder.publicKey()),
-      xdr.ScVal.scvVec(tokenVals),
-      xdr.ScVal.scvBytes(Buffer.from(existing.indexHex, "hex")),
+      nativeToScVal(FULL_LOWER_TICK, { type: "i32" }),
+      nativeToScVal(FULL_UPPER_TICK, { type: "i32" }),
       xdr.ScVal.scvVec(desired.map(u128)),
       u128(0n),
     ]);
     const done = await submit(server, tx, seeder);
     log(`deposit tx ${done.hash}`);
+    await topUpFaucet();
     const after = await readReserves(server, seeder.publicKey(), deployment.router, tokenVals, existing.indexHex);
     log(
-      `pool now: ${formatUnits(after[quoteIdx])} ${deployment.quoteAsset.code}, ` +
+      `pool now: ${formatUnits(after[quoteIdx])} ${code}, ` +
         `${formatUnits(after[xlmIdx])} XLM, price ${formatUnits(price7(after))}`,
     );
     return;
   }
 
-  log(`no demo pool found for ${deployment.quoteAsset.code}/XLM; creating one`);
+  log(`no demo pool found for ${code}/XLM; creating one`);
   log(`seeder: ${seeder.publicKey()}`);
 
-  // 1. XLM for the seed, the AQUA fee swap, and fees.
+  // 1. Buy the seed and faucet USDC with XLM on Aquarius (no issuer mint for testnet USDC).
+  await acquireQuote(server, horizon, seeder, deployment, seedQuote + faucetNeed);
+
+  // 2. XLM for the seed, the AQUA fee swap, and fees.
   await topUpXlm(server, horizon, seeder, seedXlm + parseUnits("10"));
 
-  // 2. AQUA trustline and 1 AQUA for init_standard_pool.
+  // 3. AQUA trustline and 1 AQUA for init_standard_pool.
   const aquaAsset = new Asset("AQUA", AQUA_ISSUER);
   if (await ensureTrustline(horizon, seeder, aquaAsset)) {
     log(`AQUA trustline created for ${seeder.publicKey()}`);
@@ -402,50 +476,55 @@ async function main(): Promise<void> {
     if (aquaBal < AQUA_FEE) throw new Error(`AQUA balance ${aquaBal} is below the 1 AQUA pool fee`);
   }
 
-  // 3. Quote tokens for the seed.
-  await ensureQuote(server, horizon, admin, seeder, deployment, seedQuote);
-
-  // 4. Create the pool.
+  // 4. A concentrated pool at the oracle price. The shared standard XLM/USDC pools on
+  // testnet trade far from the Reflector oracle, so the demo uses our own concentrated
+  // pool as the price-aligned venue. init_concentrated_pool returns the existing pool
+  // for the fee tier if there is one.
   const initTx = await buildInvoke(
     server,
     TESTNET_PASSPHRASE,
     seeder.publicKey(),
     deployment.router,
-    "init_standard_pool",
+    "init_concentrated_pool",
     [addr(seeder.publicKey()), xdr.ScVal.scvVec(tokenVals), u32(POOL_FEE_FRACTION)],
   );
   const initRes = await submit(server, initTx, seeder);
   const ret = initRes.returnValue;
   if (!Array.isArray(ret) || ret.length < 2) {
-    throw new Error("init_standard_pool did not return (pool_index, pool)");
+    throw new Error("init_concentrated_pool did not return (pool_index, pool)");
   }
   const poolIndexHex = toHex(ret[0]);
   const poolAddress = String(ret[1]);
-  log(`pool created: ${poolAddress} (index ${poolIndexHex}, tx ${initRes.hash})`);
+  log(`concentrated 0.10% pool: ${poolAddress} (index ${poolIndexHex}, tx ${initRes.hash})`);
 
-  // 5. Deposit the seed in sorted token order.
+  // 5. Deposit the seed in sorted token order. deposit_position on the pool contract
+  // opens a full-range position; the first deposit sets the price from the ratio.
+  // The default seed (3000 USDC, 27450 XLM) sets about 9.15 XLM per USDC (about 0.1093
+  // USDC per XLM), near the oracle price, so XLM buys clear the oracle floor with a buffer.
   const amounts = tokens.map((t) => (t === deployment.quoteAsset.sac ? seedQuote : seedXlm));
-  const depTx = await buildInvoke(server, TESTNET_PASSPHRASE, seeder.publicKey(), deployment.router, "deposit", [
+  const depTx = await buildInvoke(server, TESTNET_PASSPHRASE, seeder.publicKey(), poolAddress, "deposit_position", [
     addr(seeder.publicKey()),
-    xdr.ScVal.scvVec(tokenVals),
-    xdr.ScVal.scvBytes(Buffer.from(poolIndexHex, "hex")),
+    nativeToScVal(FULL_LOWER_TICK, { type: "i32" }),
+    nativeToScVal(FULL_UPPER_TICK, { type: "i32" }),
     xdr.ScVal.scvVec(amounts.map(u128)),
     u128(0n),
   ]);
   const depRes = await submit(server, depTx, seeder);
   log(
-    `seeded ${formatUnits(seedQuote)} ${deployment.quoteAsset.code} and ${formatUnits(seedXlm)} XLM (tx ${depRes.hash})`,
+    `seeded ${formatUnits(seedQuote)} ${code} and ${formatUnits(seedXlm)} XLM (tx ${depRes.hash})`,
   );
 
   // 6. Verify reserves and save the pool address.
   const after = await readReserves(server, seeder.publicKey(), deployment.router, tokenVals, poolIndexHex);
   log(
-    `reserves: ${formatUnits(after[quoteIdx])} ${deployment.quoteAsset.code}, ` +
+    `reserves: ${formatUnits(after[quoteIdx])} ${code}, ` +
       `${formatUnits(after[xlmIdx])} XLM, price ${formatUnits(price7(after))}`,
   );
   deployment.demoPool = poolAddress;
   writeFileSync(repoPath("deployments/testnet.json"), `${JSON.stringify(deployment, null, 2)}\n`);
   log("updated deployments/testnet.json demoPool");
+
+  await topUpFaucet();
 }
 
 main().catch((err) => {

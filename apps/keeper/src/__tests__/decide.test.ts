@@ -178,7 +178,7 @@ describe("decideOrder - DCA", () => {
   });
 
   it("uses the inverted floor for buy-XLM orders", () => {
-    // Spend 1 TUSDC (10_000_000 raw) -> 10 XLM; floor 100 bps = 99_000_000 raw XLM.
+    // Spend 1 USDC (10_000_000 raw) -> 10 XLM; floor 100 bps = 99_000_000 raw XLM.
     const order = makeOrder({
       tokenIn: QUOTE,
       tokenOut: XLM,

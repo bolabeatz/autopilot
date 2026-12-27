@@ -20,7 +20,7 @@ interface RawPriceData {
 
 /**
  * Read the XLM price from a Reflector SEP-40 feed via simulation.
- * The external feed prices XLM in USD; TUSDC is treated as pegged to 1 USD.
+ * The external feed prices XLM in USD; the quote asset (testnet USDC) is treated as pegged to 1 USD.
  * No signing: `source` only pays the simulated fee.
  */
 export async function readOraclePrice(

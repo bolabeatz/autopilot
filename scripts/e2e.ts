@@ -39,17 +39,14 @@ import {
 import { getActiveOrders, getLastAttempt, openDb, upsertVault } from "../apps/keeper/src/db.js";
 import { createChainCtx, readVaultSnapshot } from "../apps/keeper/src/chain.js";
 import { tick } from "../apps/keeper/src/loop.js";
-import { movePoolPrice } from "./move-price.js";
 
 const DATA_DIR = process.env.DATA_DIR ?? "./data";
 const EVIDENCE_PATH = repoPath("docs/evidence.md");
 const NETWORK_PASSPHRASE = TESTNET_PASSPHRASE;
 const XLM = 10_000_000n;
-const TUSDC = 10_000_000n;
+const QUOTE = 10_000_000n;
 /** XLM sold per trigger order in the e2e run (below the keeper soft cap of 20 XLM). */
 const SELL_XLM_AMOUNT = 5n * XLM;
-/** Pool price offset from the oracle: below for XLM buys, above for XLM sells. */
-const POOL_OFFSET_BPS = 150n;
 const MAX_SELL_SLIPPAGE_BPS = 200;
 
 function log(line: string): void {
@@ -127,12 +124,6 @@ function addressArg(value: string): xdr.ScVal {
   return Address.fromString(value).toScVal();
 }
 
-/** Format a 7-decimal price as a decimal string for move-price (e.g. 1109644 -> "0.1109644"). */
-function formatPrice7(value: bigint): string {
-  const s = value.toString().padStart(8, "0");
-  return `${s.slice(0, -7)}.${s.slice(-7)}`;
-}
-
 async function waitFor<T>(
   label: string,
   timeoutMs: number,
@@ -150,6 +141,7 @@ async function waitFor<T>(
 
 async function main(): Promise<void> {
   const deployment: Deployment = loadDeployment();
+  const Q = deployment.quoteAsset.code;
   if (!deployment.factory) throw new Error("deployment.factory is empty. Run `npm run deploy` first.");
   const server = new rpc.Server(deployment.rpcUrl);
   const keeper = requireSecret("KEEPER_SECRET");
@@ -160,15 +152,15 @@ async function main(): Promise<void> {
   await ensureFunded(server, owner);
   log(`owner: ${owner.publicKey()}`);
 
-  // 0. A classic G account needs a TUSDC trustline before it can hold TUSDC.
+  // 0. A classic G account needs a quote asset trustline before it can hold USDC.
   // The keeper needs one too: when an order sells XLM, the keeper fee is paid
-  // in TUSDC and the vault transfer fails without a trustline.
+  // in USDC and the vault transfer fails without a trustline.
   {
     const horizon = new Horizon.Server(deployment.horizonUrl);
     const asset = new Asset(deployment.quoteAsset.code, deployment.quoteAsset.issuer);
     for (const [label, kp] of [
       ["owner", owner],
-      ["keeper (for TUSDC fees)", keeper],
+      ["keeper (for fee income)", keeper],
     ] as const) {
       const account = await horizon.loadAccount(kp.publicKey());
       const has = account.balances.some(
@@ -185,26 +177,27 @@ async function main(): Promise<void> {
         .build();
       tx.sign(kp);
       await horizon.submitTransaction(tx);
-      log(`${label} TUSDC trustline created`);
+      log(`${label} ${Q} trustline created`);
     }
   }
 
-  // 1. Mint TUSDC (test token) to the owner.
+  // 1. Send testnet USDC to the owner from the faucet reserve.
+  // The official testnet USDC issuer key is not ours, so there is no mint.
   {
     const tx = await buildInvoke(
       server,
       NETWORK_PASSPHRASE,
       admin.publicKey(),
       deployment.quoteAsset.sac,
-      "mint",
-      [addressArg(owner.publicKey()), amountArg(50n * TUSDC)],
+      "transfer",
+      [addressArg(admin.publicKey()), addressArg(owner.publicKey()), amountArg(50n * QUOTE)],
     );
     const res = await send(server, tx, admin);
     await evidence(
       new Date().toISOString().slice(0, 10),
       res.ledger,
       res.hash,
-      "TUSDC test token minted to demo owner (test token, no value)",
+      `sent 50 testnet ${Q} to the demo owner from the faucet reserve (testnet asset, no real value)`,
     );
   }
 
@@ -232,20 +225,20 @@ async function main(): Promise<void> {
   if (config.owner !== owner.publicKey()) throw new Error("vault owner mismatch");
   if (config.paused) throw new Error("new vault is paused");
 
-  // 3. Deposit XLM and TUSDC.
+  // 3. Deposit XLM and USDC.
   {
     const tx = await deposit(server, NETWORK_PASSPHRASE, owner.publicKey(), vault, deployment.xlm, 100n * XLM);
     const res = await send(server, tx, owner);
     await evidence(new Date().toISOString().slice(0, 10), res.ledger, res.hash, "owner deposited 100 XLM into the vault");
   }
   {
-    const tx = await deposit(server, NETWORK_PASSPHRASE, owner.publicKey(), vault, deployment.quoteAsset.sac, 40n * TUSDC);
+    const tx = await deposit(server, NETWORK_PASSPHRASE, owner.publicKey(), vault, deployment.quoteAsset.sac, 40n * QUOTE);
     const res = await send(server, tx, owner);
     await evidence(
       new Date().toISOString().slice(0, 10),
       res.ledger,
       res.hash,
-      "owner deposited 40 TUSDC (test token) into the vault",
+      `owner deposited 40 testnet ${Q} into the vault`,
     );
   }
 
@@ -274,27 +267,21 @@ async function main(): Promise<void> {
     throw last instanceof Error ? last : new Error(`oracle read failed: ${JSON.stringify(last)}`);
   };
 
-  // Move the demo pool 150 bps below (for XLM buys) or above (for XLM sells) the Reflector oracle.
-  // Same logic as `npm run move-price`; it needs DEPLOY_SECRET and ADMIN_SECRET in the env.
-  const alignPool = async (side: "below" | "above", why: string): Promise<void> => {
+  // The official testnet USDC pools are shared and trade far from the Reflector USD oracle.
+  // The e2e does not move them: the keeper quotes the Aquarius router and the vault
+  // enforces the oracle floor, so each fill must still pay at least the floor.
+  const alignPool = async (_side: "below" | "above", why: string): Promise<void> => {
     const oracle = await readOracle();
-    const offset = side === "below" ? -POOL_OFFSET_BPS : POOL_OFFSET_BPS;
-    const target = (oracle.price7 * (10_000n + offset)) / 10_000n;
-    log(`align pool ${side} oracle for ${why}: oracle ${oracle.price7}, target ${target}`);
-    await movePoolPrice({
-      to: formatPrice7(target),
-      toleranceBps: 25,
-      log: (line) => log(`move-price: ${line}`),
-    });
+    log(`oracle ${oracle.price7} before ${why}; shared testnet USDC pools are not moved`);
   };
 
-  // 4. DCA buy: 10 TUSDC -> XLM, budget 20 TUSDC, every 60 s.
+  // 4. DCA buy: 10 USDC -> XLM, budget 20 USDC, every 60 s.
   const dcaRes = await (async () => {
     const tx = await createDca(server, NETWORK_PASSPHRASE, owner.publicKey(), vault, {
       tokenIn: deployment.quoteAsset.sac,
       tokenOut: deployment.xlm,
-      amountPerRun: 10n * TUSDC,
-      totalBudget: 20n * TUSDC,
+      amountPerRun: 10n * QUOTE,
+      totalBudget: 20n * QUOTE,
       intervalSecs: 60,
       maxSlippageBps: 100,
     });
@@ -305,7 +292,7 @@ async function main(): Promise<void> {
     new Date().toISOString().slice(0, 10),
     dcaRes.ledger,
     dcaRes.hash,
-    `created DCA order #${dcaId}: 10 TUSDC -> XLM every 60 s, budget 20 TUSDC`,
+    `created DCA order #${dcaId}: 10 ${Q} -> XLM every 60 s, budget 20 ${Q}`,
   );
   log(`dca order id: ${dcaId}`);
 
@@ -348,15 +335,15 @@ async function main(): Promise<void> {
     new Date().toISOString().slice(0, 10),
     "ledger" in dcaFull ? Number(dcaFull.ledger) : 0,
     dcaAttempt.tx_hash ?? "",
-    `keeper filled DCA order #${dcaId} (10 TUSDC -> XLM) with no manual execute call`,
+    `keeper filled DCA order #${dcaId} (10 ${Q} -> XLM) with no manual execute call`,
   );
 
   const afterDca = await getOrder(server, NETWORK_PASSPHRASE, keeper.publicKey(), vault, dcaId);
-  if (afterDca.remainingIn !== 10n * TUSDC) throw new Error(`unexpected remaining_in ${afterDca.remainingIn}`);
+  if (afterDca.remainingIn !== 10n * QUOTE) throw new Error(`unexpected remaining_in ${afterDca.remainingIn}`);
   if (afterDca.nextRunAt <= before.nextRunAt) throw new Error("next_run_at did not advance");
   const snapAfterDca = await readVaultSnapshot(chain, vault);
   log(
-    `after DCA: remaining ${afterDca.remainingIn}, next_run_at ${afterDca.nextRunAt}, balances XLM ${snapAfterDca.balances.xlm} TUSDC ${snapAfterDca.balances.quote}`,
+    `after DCA: remaining ${afterDca.remainingIn}, next_run_at ${afterDca.nextRunAt}, balances XLM ${snapAfterDca.balances.xlm} ${Q} ${snapAfterDca.balances.quote}`,
   );
 
   // 6. Cancel the DCA order.
@@ -368,7 +355,7 @@ async function main(): Promise<void> {
   const cancelled = await getOrder(server, NETWORK_PASSPHRASE, keeper.publicKey(), vault, dcaId);
   if (cancelled.status !== "cancelled") throw new Error(`cancel did not work: ${cancelled.status}`);
 
-  // 7. Buy-the-dip trigger: 10 TUSDC -> XLM when price <= target (target set 5% above the fresh oracle price).
+  // 7. Buy-the-dip trigger: 10 USDC -> XLM when price <= target (target set 5% above the fresh oracle price).
   const oraclePrice = await readOracle();
   log(`oracle price7: ${oraclePrice.price7} (raw ${oraclePrice.rawPrice}, updatedAt ${oraclePrice.updatedAt})`);
   const target = (oraclePrice.price7 * 105n) / 100n;
@@ -376,7 +363,7 @@ async function main(): Promise<void> {
     const tx = await createTrigger(server, NETWORK_PASSPHRASE, owner.publicKey(), vault, {
       tokenIn: deployment.quoteAsset.sac,
       tokenOut: deployment.xlm,
-      amountIn: 10n * TUSDC,
+      amountIn: 10n * QUOTE,
       triggerPrice: target,
       direction: "below",
       expiresAt: Math.floor(Date.now() / 1000) + 3600,
@@ -389,7 +376,7 @@ async function main(): Promise<void> {
     new Date().toISOString().slice(0, 10),
     triggerRes.ledger,
     triggerRes.hash,
-    `created buy-the-dip trigger #${triggerId}: buy XLM with 10 TUSDC when price7 <= ${target}`,
+    `created buy-the-dip trigger #${triggerId}: buy XLM with 10 ${Q} when price7 <= ${target}`,
   );
 
   const triggerAttempt = await waitFor(
@@ -444,7 +431,7 @@ async function main(): Promise<void> {
       new Date().toISOString().slice(0, 10),
       res.ledger,
       res.hash,
-      `created ${kind} trigger #${id}: sell 5 XLM for TUSDC when price7 ${condition} ${target}`,
+      `created ${kind} trigger #${id}: sell 5 XLM for ${Q} when price7 ${condition} ${target}`,
     );
 
     const attempt = await waitFor(
@@ -468,7 +455,7 @@ async function main(): Promise<void> {
       new Date().toISOString().slice(0, 10),
       "ledger" in full ? Number(full.ledger) : 0,
       attempt.tx_hash ?? "",
-      `keeper filled ${kind} trigger #${id} (5 XLM -> TUSDC, price7 ${condition} ${target})`,
+      `keeper filled ${kind} trigger #${id} (5 XLM -> ${Q}, price7 ${condition} ${target})`,
     );
     const after = await getOrder(server, NETWORK_PASSPHRASE, keeper.publicKey(), vault, id);
     if (after.status !== "completed") throw new Error(`${kind} did not complete: ${after.status}`);
@@ -483,7 +470,7 @@ async function main(): Promise<void> {
   // 10. Withdraw everything back to the owner.
   const snap = await readVaultSnapshot(chain, vault);
   for (const [asset, amount, label] of [
-    [deployment.quoteAsset.sac, snap.balances.quote, "TUSDC"],
+    [deployment.quoteAsset.sac, snap.balances.quote, Q],
     [deployment.xlm, snap.balances.xlm, "XLM"],
   ] as const) {
     if (amount <= 0n) continue;
@@ -507,9 +494,9 @@ async function main(): Promise<void> {
   log(`active candidates in DB: ${getActiveOrders(db).length}`);
   db.close();
 
-  // Quote sanity for docs: 10 XLM -> TUSDC on the seeded pool.
+  // Quote sanity for docs: 10 XLM -> USDC through the Aquarius router.
   const q = await getAquariusQuote(deployment.xlm, deployment.quoteAsset.sac, 10n * XLM);
-  log(`sanity quote 10 XLM -> TUSDC: success=${q.success} amount_with_fee=${q.amountWithFee}`);
+  log(`sanity quote 10 XLM -> ${Q}: success=${q.success} amount_with_fee=${q.amountWithFee}`);
   log("E2E PASS");
 }
 

@@ -10,30 +10,30 @@ import {
   poolQuoteOut,
 } from "../format";
 
-// The demo pool price and the Reflector price both sit at 0.1000 TUSDC per XLM here.
+// The demo pool price and the Reflector price both sit at 0.1000 USDC per XLM here.
 const PRICE7 = 1_000_000n;
 const TEN_XLM = 100_000_000n;
 const ONE_TUSDC = 10_000_000n;
 
 describe("poolQuoteOut", () => {
-  it("takes the 0.30% pool fee off the sell-XLM output and rounds down", () => {
-    // 10 XLM at 0.1000 = 1 TUSDC gross; minus 0.30% = 0.997 TUSDC.
-    expect(POOL_FEE_BPS).toBe(30);
-    expect(poolQuoteOut(TEN_XLM, PRICE7, true)).toBe(9_970_000n);
-    expect(formatUnits(poolQuoteOut(TEN_XLM, PRICE7, true))).toBe("0.997");
+  it("takes the 0.10% pool fee off the sell-XLM output and rounds down", () => {
+    // 10 XLM at 0.1000 = 1 USDC gross; minus 0.10% = 0.999 USDC.
+    expect(POOL_FEE_BPS).toBe(10);
+    expect(poolQuoteOut(TEN_XLM, PRICE7, true)).toBe(9_990_000n);
+    expect(formatUnits(poolQuoteOut(TEN_XLM, PRICE7, true))).toBe("0.999");
   });
 
-  it("takes the 0.30% pool fee off the buy-XLM output and rounds down", () => {
-    // 1 TUSDC at 0.1000 = 10 XLM gross; minus 0.30% = 9.97 XLM.
-    expect(poolQuoteOut(ONE_TUSDC, PRICE7, false)).toBe(99_700_000n);
-    expect(formatUnits(poolQuoteOut(ONE_TUSDC, PRICE7, false))).toBe("9.97");
+  it("takes the 0.10% pool fee off the buy-XLM output and rounds down", () => {
+    // 1 USDC at 0.1000 = 10 XLM gross; minus 0.10% = 9.99 XLM.
+    expect(poolQuoteOut(ONE_TUSDC, PRICE7, false)).toBe(99_900_000n);
+    expect(formatUnits(poolQuoteOut(ONE_TUSDC, PRICE7, false))).toBe("9.99");
   });
 
   it("rounds down when the fee leaves a fraction of a raw unit", () => {
-    // 3 raw XLM at 0.1 = 0 raw TUSDC; the quote never rounds up.
+    // 3 raw XLM at 0.1 = 0 raw USDC; the quote never rounds up.
     expect(poolQuoteOut(3n, PRICE7, true)).toBe(0n);
-    // 100 raw TUSDC at 0.1 -> 1000 raw XLM gross; fee 3 raw units.
-    expect(poolQuoteOut(100n, PRICE7, false)).toBe(997n);
+    // 100 raw USDC at 0.1 -> 1000 raw XLM gross; fee 1 raw unit.
+    expect(poolQuoteOut(100n, PRICE7, false)).toBe(999n);
   });
 
   it("rejects a zero amount or zero pool price (fail closed)", () => {
@@ -65,25 +65,25 @@ describe("oracleFloorOut", () => {
 
 describe("fill preview decision (pool quote against the oracle floor)", () => {
   it("would fill when the pool price equals the oracle price at 1.00% slippage", () => {
-    // Pool output 0.997 TUSDC is above the 0.99 TUSDC floor.
+    // Pool output 0.999 USDC is above the 0.99 USDC floor.
     const poolOut = poolQuoteOut(TEN_XLM, PRICE7, true);
     const floor = oracleFloorOut(TEN_XLM, PRICE7, true, 100);
     expect(poolOut > floor).toBe(true);
   });
 
   it("waits when the pool price is 1% low and slippage is 1.00%", () => {
-    // Pool at 0.0990: gross 0.99 TUSDC, minus 0.30% = 0.98703 TUSDC; floor 0.99.
+    // Pool at 0.0990: gross 0.99 USDC, minus 0.10% = 0.98901 USDC; floor 0.99.
     const poolOut = poolQuoteOut(TEN_XLM, 990_000n, true);
     const floor = oracleFloorOut(TEN_XLM, PRICE7, true, 100);
-    expect(poolOut).toBe(9_870_300n);
+    expect(poolOut).toBe(9_890_100n);
     expect(poolOut < floor).toBe(true);
   });
 
   it("would fill a buy after a 0.5% pool price rise at 1.00% slippage", () => {
-    // Pool at 0.1005: 1 TUSDC buys 9.95 XLM gross, minus 0.30% = 9.92 XLM; floor 9.9.
+    // Pool at 0.1005: 1 USDC buys 9.9502487 XLM gross, minus 0.10% = 9.9402984 XLM; floor 9.9.
     const poolOut = poolQuoteOut(ONE_TUSDC, 1_005_000n, false);
     const floor = oracleFloorOut(ONE_TUSDC, PRICE7, false, 100);
-    expect(poolOut).toBe(99_203_979n);
+    expect(poolOut).toBe(99_402_984n);
     expect(poolOut > floor).toBe(true);
   });
 

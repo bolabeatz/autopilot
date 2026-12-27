@@ -101,10 +101,10 @@ export async function POST(req: Request) {
 
     const assertPair = (tokenIn: string, tokenOut: string) => {
       const ok = (tokenIn === xlm && tokenOut === quoteSac) || (tokenIn === quoteSac && tokenOut === xlm);
-      if (!ok) throw new Error("only the XLM / TUSDC pair is supported");
+      if (!ok) throw new Error(`only the XLM / ${deployment.quoteAsset.code} pair is supported`);
     };
     const assertAsset = (asset: string) => {
-      if (asset !== xlm && asset !== quoteSac) throw new Error("asset must be XLM or TUSDC");
+      if (asset !== xlm && asset !== quoteSac) throw new Error(`asset must be XLM or ${deployment.quoteAsset.code}`);
     };
 
     let tx: Transaction;

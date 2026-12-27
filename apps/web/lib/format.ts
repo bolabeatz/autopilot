@@ -1,11 +1,11 @@
 export const DECIMALS = 7;
 export const RAW = 10_000_000n;
-export const QUOTE_CODE = "TUSDC";
+export const QUOTE_CODE = "USDC";
 export const XLM_CODE = "XLM";
 export const TX_EXPLORER = "https://stellar.expert/explorer/testnet/tx/";
 export const CONTRACT_EXPLORER = "https://stellar.expert/explorer/testnet/contract/";
 /** Testnet demo vault from the 2026-12-27 e2e run; used for the one-click read-only view. */
-export const DEMO_VAULT = "CBDMD5KNP6TQWC63YM7TNG6IJFJE25JQBEVHMTOHKSRJ7VD4Z7QI3VPE";
+export const DEMO_VAULT = "CD5LPA2JF3EG5AUVAU6FKKDP2TT4VAQLWT7X2NOJ7SNTEDUVYUPLNQPK";
 
 /** Parse a decimal string (max 7 decimals) into raw units. No floating point for money. */
 export function parseUnits(value: string, decimals = DECIMALS): bigint {
@@ -27,12 +27,12 @@ export function expectedOut(amountIn: bigint, price7: bigint, sellXlm: boolean):
   return sellXlm ? (amountIn * price7) / RAW : (amountIn * RAW) / price7;
 }
 
-/** Fee of the demo Aquarius pool (0.30%), same as the pool seed setting. */
-export const POOL_FEE_BPS = 30;
+/** Fee of the demo concentrated Aquarius pool (0.10%), same as the pool seed setting. */
+export const POOL_FEE_BPS = 10;
 /** Hard cap for order slippage (2.00%), same as the vault and the SDK. */
 export const MAX_SLIPPAGE_BPS = 200;
 
-/** Pool output estimate: expected output at the pool price minus the 0.30% demo pool fee, rounding down. */
+/** Pool output estimate: expected output at the pool price minus the 0.10% demo pool fee, rounding down. */
 export function poolQuoteOut(amountIn: bigint, poolPrice7: bigint, sellXlm: boolean): bigint {
   const gross = expectedOut(amountIn, poolPrice7, sellXlm);
   return (gross * BigInt(10_000 - POOL_FEE_BPS)) / 10_000n;
@@ -64,7 +64,7 @@ export function formatUnits(raw: bigint | string, decimals = DECIMALS, maxFrac =
   return `${negative ? "-" : ""}${groupThousands(whole)}.${frac}`;
 }
 
-/** Format a 7-decimal price as "0.1000 TUSDC per XLM". */
+/** Format a 7-decimal price as "0.1000 USDC per XLM". */
 export function formatPrice(price7: bigint | string): string {
   return `${formatUnits(price7, DECIMALS, 4)} ${QUOTE_CODE} per XLM`;
 }
