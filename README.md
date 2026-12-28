@@ -40,6 +40,7 @@ The same app is live on Netlify (public host, no setup):
 
 - Landing page: https://autopilot-stellar.netlify.app
 - Read-only dashboard, no wallet: https://autopilot-stellar.netlify.app/app?vault=CDGZLSRD4Q5ARRT7GBSRFDEKCCYAY6K5V7L6JZGGOMJ3DIMLSWF4ZG2J
+- Demo video (2:34, narration + music): https://github.com/bolabeatz/autopilot/blob/main/brag-output/brag.mp4
 
 The public host runs a background keeper every minute (Netlify scheduled function `netlify/functions/keeper-tick.mts`). It calls `/api/keeper/tick` with the shared `KEEPER_TICK_TOKEN` and finds vaults from the factory. The demo faucet and "Run keeper now" are off there. Locally, `npm run demo` or `npm run keeper` runs the keeper loop every 15 s.
 
@@ -58,7 +59,7 @@ Exact evidence links:
 - Keeper stop-loss fill (5 XLM -> testnet USDC): [`37430871…3ddc`](https://stellar.expert/explorer/testnet/tx/37430871b59123f2f123ec1a19620eb40136260fd5343c1d4452ba3c78c73ddc)
 - Sample rows and details: [§4 Evidence](#4-evidence-real-testnet-transactions)
 - Measured testnet liquidity and demo pool settings: [`docs/testnet-liquidity.md`](docs/testnet-liquidity.md)
-- Demo video recording script: [`docs/demo-script.md`](docs/demo-script.md)
+- Demo video (2:34, narration + music): [`brag-output/brag.mp4`](https://github.com/bolabeatz/autopilot/blob/main/brag-output/brag.mp4) — poster: [`brag-output/brag.jpg`](https://github.com/bolabeatz/autopilot/blob/main/brag-output/brag.jpg); plan: [`brag-output/brag-plan.md`](brag-output/brag-plan.md); share text: [`brag-output/share-copy.txt`](https://github.com/bolabeatz/autopilot/blob/main/brag-output/share-copy.txt); recording script: [`docs/demo-script.md`](docs/demo-script.md)
 - Submission draft (DoraHacks text): [`docs/submission.md`](docs/submission.md)
 - Public host guide (Netlify): [`docs/deploy-netlify.md`](docs/deploy-netlify.md)
 - Public host guide (Vercel): [`docs/deploy-vercel.md`](docs/deploy-vercel.md)
