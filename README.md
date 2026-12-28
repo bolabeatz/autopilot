@@ -40,6 +40,7 @@ The same app is live on Netlify (public host, no setup):
 
 - Landing page: https://autopilot-stellar.netlify.app
 - Read-only dashboard, no wallet: https://autopilot-stellar.netlify.app/app?vault=CDGZLSRD4Q5ARRT7GBSRFDEKCCYAY6K5V7L6JZGGOMJ3DIMLSWF4ZG2J
+- Note: the live landing page's "Open the demo vault read-only" button still opens the older `CD5LPA2J…QPK` vault (`CD5LPA2JF3EG5AUVAU6FKKDP2TT4VAQLWT7X2NOJ7SNTEDUVYUPLNQPK`) until Netlify deploys work again. Use the direct read-only link above with `CDGZ…F4ZG2J`; it shows the two public keeper fills.
 - Demo video (2:34, narration + music): https://github.com/bolabeatz/autopilot/blob/main/brag-output/brag.mp4
 
 The public host runs a background keeper every minute (Netlify scheduled function `netlify/functions/keeper-tick.mts`). It calls `/api/keeper/tick` with the shared `KEEPER_TICK_TOKEN` and finds vaults from the factory. The demo faucet and "Run keeper now" are off there. Locally, `npm run demo` or `npm run keeper` runs the keeper loop every 15 s.
