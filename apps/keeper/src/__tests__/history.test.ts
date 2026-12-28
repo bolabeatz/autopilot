@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { DecodedEvent } from "@autopilot/sdk";
-import { executedRowsFromEvents } from "../history.js";
+import { coldStartLedger, earliestOrderAt, executedRowsFromEvents } from "../history.js";
 
 function event(overrides: Partial<DecodedEvent> = {}): DecodedEvent {
   return {
@@ -51,5 +51,27 @@ describe("executedRowsFromEvents", () => {
     expect(rows).toHaveLength(1);
     expect(rows[0]?.at).toBe(2_000);
     expect(rows[0]?.txHash).toBe("b".repeat(64));
+  });
+});
+
+describe("coldStartLedger", () => {
+  it("starts before the earliest order, with a safety margin", () => {
+    // Order created 52,181 s before now (~10,436 ledgers at 5 s each) at latest ledger 6,483,323.
+    const start = coldStartLedger(6_483_323, 1_798_440_276, 1_798_388_095);
+    expect(start).toBe(6_483_323 - Math.ceil(52_181 / 5) - 1_000);
+    expect(start).toBeLessThan(6_472_887);
+  });
+
+  it("stays inside the RPC event retention window and clamps", () => {
+    expect(coldStartLedger(6_483_323, 1_798_440_276, 1_700_000_000)).toBe(6_483_323 - 119_000);
+    expect(coldStartLedger(6_483_323, 1_798_440_276, 1_798_440_276)).toBe(6_483_323 - 1_000);
+    expect(coldStartLedger(5, 1_798_440_276, 1_798_440_276)).toBe(1);
+  });
+});
+
+describe("earliestOrderAt", () => {
+  it("returns the earliest createdAt and ignores missing times", () => {
+    expect(earliestOrderAt([{ createdAt: 200 }, { createdAt: 0 }, { createdAt: 100 }])).toBe(100);
+    expect(earliestOrderAt([])).toBeNull();
   });
 });

@@ -3,6 +3,7 @@ import {
   getActiveOrders,
   getLastAttempt,
   getLastPendingAttempt,
+  getOrdersByVault,
   getVaults,
   insertAttempt,
   type Db,
@@ -17,7 +18,7 @@ import {
   type ChainCtx,
 } from "./chain.js";
 import { refreshVault } from "./sync.js";
-import { syncVaultHistory } from "./history.js";
+import { earliestOrderAt, syncVaultHistory } from "./history.js";
 import { decideOrder, isPendingBlocking, shouldRecordWaiting } from "./decide.js";
 
 export interface TickOptions {
@@ -64,7 +65,8 @@ export async function tick(db: Db, chain: ChainCtx, opts: TickOptions = {}): Pro
       log(`sync failed for vault ${vault.contract_id}: ${shortError(err)}`);
     }
     try {
-      const added = await syncVaultHistory(db, chain, vault);
+      const firstOrderAt = earliestOrderAt(getOrdersByVault(db, vault.id));
+      const added = await syncVaultHistory(db, chain, vault, { firstOrderAt });
       if (added > 0) log(`history: added ${added} filled attempt(s) from chain events`);
     } catch (err) {
       log(`history sync failed for vault ${vault.contract_id}: ${shortError(err)}`);

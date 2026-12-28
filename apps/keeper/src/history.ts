@@ -18,6 +18,28 @@ const HISTORY_WINDOW_LEDGERS = 119_000;
 /** Cold start catch-up cap per call (about 7 days of ledgers in 12 scans). */
 const MAX_SCANS_PER_CALL = 12;
 
+/** Earliest order creation time (unix seconds) from a list of orders, or null. */
+export function earliestOrderAt(orders: Array<{ createdAt: number }>): number | null {
+  let min: number | null = null;
+  for (const order of orders) {
+    if (order.createdAt > 0 && (min === null || order.createdAt < min)) min = order.createdAt;
+  }
+  return min;
+}
+
+/**
+ * First ledger to scan when there is no stored cursor. Fills can only happen after
+ * the vault's first order exists, so estimate from the earliest known activity time.
+ * Stellar ledgers close about every 5 s; keep a 1,000-ledger safety margin and stay
+ * inside the RPC event retention window.
+ */
+export function coldStartLedger(latestSeq: number, now: number, activeSince: number): number {
+  const windowStart = Math.max(1, latestSeq - HISTORY_WINDOW_LEDGERS);
+  const ageSecs = Math.max(0, now - activeSince);
+  const estimate = latestSeq - Math.ceil(ageSecs / 5) - 1_000;
+  return Math.max(windowStart, Math.min(latestSeq, estimate));
+}
+
 export interface ExecutedRow {
   onchainId: bigint;
   at: number;
@@ -71,7 +93,7 @@ export async function syncVaultHistory(
   db: Db,
   chain: ChainCtx,
   vault: Pick<VaultRow, "id" | "contract_id" | "created_at">,
-  opts: { now?: () => number } = {},
+  opts: { now?: () => number; firstOrderAt?: number | null } = {},
 ): Promise<number> {
   const now = opts.now ?? (() => Math.floor(Date.now() / 1000));
   const latest = await chain.server.getLatestLedger();
@@ -79,11 +101,15 @@ export async function syncVaultHistory(
   const key = `history_ledger:${vault.contract_id}`;
   const stored = Number(getKv(db, key) ?? "0");
   const windowStart = Math.max(1, latestSeq - HISTORY_WINDOW_LEDGERS);
-  // On a cold start, do not scan ledgers from before the vault existed.
-  // Stellar ledgers close about every 5 s; keep a 1,000-ledger safety margin.
-  const ageSecs = Math.max(0, now() - vault.created_at);
-  const createdStart = Math.max(1, latestSeq - Math.ceil(ageSecs / 5) - 1_000);
-  const firstStart = Math.max(windowStart, createdStart);
+  // On a cold start, do not scan ledgers from before the vault had any orders.
+  // vault.created_at is the cache insert time, which can be much later than the
+  // vault's first fill (for example on a host cold start); use the earliest order
+  // creation time when it is known.
+  const activityAt =
+    opts.firstOrderAt && opts.firstOrderAt > 0
+      ? Math.min(vault.created_at, opts.firstOrderAt)
+      : vault.created_at;
+  const firstStart = coldStartLedger(latestSeq, now(), activityAt);
   let start = Number.isSafeInteger(stored) && stored > 0 ? stored + 1 : firstStart;
   if (start < windowStart) start = windowStart;
 

@@ -17,7 +17,7 @@ import {
   type VaultRow,
 } from "@autopilot/keeper/db";
 import { readVaultSnapshot } from "@autopilot/keeper/chain";
-import { syncVaultHistory } from "@autopilot/keeper/history";
+import { earliestOrderAt, syncVaultHistory } from "@autopilot/keeper/history";
 import {
   emptyState,
   serializeAttempt,
@@ -103,7 +103,7 @@ export async function loadState(params: {
     row = upsertVault(db, { contractId: row.contract_id, owner: snapshot.config.owner, now });
   }
   try {
-    await syncVaultHistory(db, chain, row);
+    await syncVaultHistory(db, chain, row, { firstOrderAt: earliestOrderAt(snapshot.orders) });
   } catch {
     // Fills from chain events are best effort; cached rows still render.
   }
