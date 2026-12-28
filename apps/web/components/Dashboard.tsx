@@ -260,6 +260,22 @@ export default function Dashboard({
   const quoteCode = prices?.quoteCode ?? QUOTE_CODE;
   const walletVault = isOwner ? state?.vault : null;
 
+  // Plain gap between the demo pool mid price and the oracle price (in bps of the oracle price).
+  let poolGap: { far: boolean; label: string } | null = null;
+  if (prices?.pool && prices.oracle && BigInt(prices.oracle.price7) > 0n) {
+    const oracle = BigInt(prices.oracle.price7);
+    const pool = BigInt(prices.pool.price7);
+    const diff = pool - oracle;
+    const abs = diff < 0n ? -diff : diff;
+    const bps = Number((abs * 10_000n) / oracle);
+    const pct = (bps / 100).toFixed(1);
+    const side = diff < 0n ? "below" : "above";
+    poolGap =
+      diff === 0n
+        ? { far: false, label: "Pool price equals the oracle price" }
+        : { far: bps > 500, label: `Pool price is ${pct}% ${side} the oracle price` };
+  }
+
   const testFundsPanel = (
     <div className="inset p-4">
       <p className="label text-quiet">Test funds · testnet only</p>
@@ -430,6 +446,12 @@ export default function Dashboard({
                     </span>
                   </div>
                   <p className="mono mt-2 text-xs text-quiet">updated {prices.oracle.ageSecs} s ago</p>
+                  {!prices.oracle.fresh ? (
+                    <p className="mt-2 text-sm font-medium text-warn">
+                      Stale oracle: no order can fill until the price updates (Reflector updates about every 5
+                      minutes).
+                    </p>
+                  ) : null}
                 </>
               ) : (
                 <p className="mt-3 text-sm font-medium">{prices?.oracleError ?? "Oracle price unavailable."}</p>
@@ -440,12 +462,26 @@ export default function Dashboard({
               {!pricesReady ? (
                 <Sk className="mt-4 h-7 w-52 max-w-full" />
               ) : prices?.pool ? (
-                <p
-                  key={prices.pool.price7}
-                  className="value-pop num mt-3 text-xl font-semibold tracking-[-0.03em] sm:text-2xl"
-                >
-                  {formatPrice(prices.pool.price7)}
-                </p>
+                <>
+                  <p
+                    key={prices.pool.price7}
+                    className="value-pop num mt-3 text-xl font-semibold tracking-[-0.03em] sm:text-2xl"
+                  >
+                    {formatPrice(prices.pool.price7)}
+                  </p>
+                  <div className="mt-2 flex flex-wrap items-center gap-2">
+                    {poolGap ? (
+                      <span className={`pill ${poolGap.far ? "pill-warn" : "pill-info"}`}>
+                        {poolGap.label}
+                      </span>
+                    ) : null}
+                    <span className="text-xs leading-relaxed text-quiet">
+                      {poolGap?.far
+                        ? "The vault fills only if the pool quote clears the oracle floor. When the pool stays far off, orders wait."
+                        : "The vault fills only if the pool quote clears the oracle price minus your slippage."}
+                    </span>
+                  </div>
+                </>
               ) : (
                 <p className="mt-3 text-sm text-quiet">{prices?.poolError ?? "Pool price unavailable."}</p>
               )}

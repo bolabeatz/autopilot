@@ -77,7 +77,7 @@ Measured again on December 22, 2026 after the two e2e rehearsals: doctor check `
 | Freshness rule | max age 300 s; reject timestamps more than 60 s in the future |
 | Observed | price7 `1111441` (0.1111441 TUSDC per XLM), age 130 s; testnet feed updates about every 5 minutes |
 
-If the feed is older than 300 s, the vault rejects the execution, the keeper records `waiting: stale_oracle`, the UI shows "oracle price is stale — orders wait", and `doctor` fails its oracle check until the next update.
+If the feed is older than 300 s, the vault rejects the execution, the keeper records `waiting: stale_oracle`, the UI shows the `Stale — orders wait` pill and the line "Stale oracle: no order can fill until the price updates (Reflector updates about every 5 minutes).", and `doctor` fails its oracle check until the next update.
 
 ---
 
