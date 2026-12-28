@@ -1,10 +1,13 @@
+import { loadDeployment } from "@autopilot/sdk";
 import { loadEnv } from "./env.js";
 import { openDb } from "./db.js";
 import { createChainCtx } from "./chain.js";
 import { tick } from "./loop.js";
+import { discoverVaults } from "./sync.js";
 
 async function main(): Promise<void> {
   const env = loadEnv();
+  const deployment = loadDeployment();
   const db = openDb(env.DATA_DIR);
   const chain = createChainCtx({
     rpcUrl: env.RPC_URL,
@@ -22,6 +25,14 @@ async function main(): Promise<void> {
     if (running) return;
     running = true;
     try {
+      // A fresh cache has no vaults yet: find the factory's vaults before the tick.
+      try {
+        const added = await discoverVaults(db, chain, deployment.factory);
+        if (added > 0) console.log(`[keeper] discovered ${added} vault(s) from the factory`);
+      } catch (err) {
+        const message = err instanceof Error ? err.message : "vault discovery failed";
+        console.error(`[keeper] vault discovery failed: ${message.slice(0, 160)}`);
+      }
       const summary = await tick(db, chain, {
         maxOrderXlm: env.DEMO_MAX_ORDER_XLM,
         dryRun: env.KEEPER_DRY_RUN === 1,
