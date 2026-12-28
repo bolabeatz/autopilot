@@ -109,7 +109,7 @@ Before the tick, the route calls `discoverVaults` (`apps/keeper/src/sync.ts`). I
 
 ## Railway is now the main host (2026-12-28)
 
-The site moved to Railway because Netlify production deploys are still blocked on account credits (`403 Account credit usage exceeded - new deploys are blocked until credits are added`). The Railway project `autopilot` runs current `main` code (`2c0029d`) at https://web-production-8b170dbf.up.railway.app with two services: `web` (Next.js app) and `keeper` (`npm run keeper` every 15 s). See `docs/deploy-railway.md` for details, variables and checks.
+The site moved to Railway because Netlify production deploys are still blocked on account credits (`403 Account credit usage exceeded - new deploys are blocked until credits are added`). The Railway project `autopilot` runs current `main` code (`2c0029d`) at https://autopilot-stellar.up.railway.app with two services: `web` (Next.js app) and `keeper` (`npm run keeper` every 15 s). See `docs/deploy-railway.md` for details, variables and checks.
 
 This Netlify site stays as the earlier host and static backup:
 

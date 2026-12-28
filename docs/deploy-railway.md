@@ -8,9 +8,9 @@ Railway is the main public host since 2026-12-28. It runs current `main` code an
 - Service `web` (`95c3243f-fe90-4abf-be9d-cc5ab8c9ab7e`):
   - Build command: `npm run build`
   - Start command: `npm run start -w web`
-  - Domain: https://web-production-8b170dbf.up.railway.app (target port 3000)
+  - Domain: https://autopilot-stellar.up.railway.app (target port 3000). The earlier assigned domain `web-production-8b170dbf.up.railway.app` was renamed and now answers 404. `autopilot.up.railway.app` is not available: another Railway app already uses it.
   - Health check: HTTP `/api/health`
-  - Variables: `KEEPER_SECRET`, `ADMIN_SECRET`, `DEPLOY_SECRET`, `DATA_DIR=/tmp/autopilot-data`, `NEXT_PUBLIC_SITE_URL=https://web-production-8b170dbf.up.railway.app`, `PORT=3000`
+  - Variables: `KEEPER_SECRET`, `ADMIN_SECRET`, `DEPLOY_SECRET`, `DATA_DIR=/tmp/autopilot-data`, `NEXT_PUBLIC_SITE_URL=https://autopilot-stellar.up.railway.app`, `PORT=3000`
 - Service `keeper` (`474a7c83-a149-4ecf-8de3-3c7eda5644ed`):
   - Build command: `echo no build for keeper`
   - Start command: `npm run keeper`
