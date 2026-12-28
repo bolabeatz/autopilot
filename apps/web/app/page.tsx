@@ -129,6 +129,9 @@ export default function HomePage() {
           <a href="#orders" className="hidden text-body transition-colors hover:text-ink md:inline">
             Rules
           </a>
+          <a href="#demo" className="hidden text-body transition-colors hover:text-ink md:inline">
+            Demo
+          </a>
           <a href="#faq" className="hidden text-body transition-colors hover:text-ink md:inline">
             Questions
           </a>
@@ -216,6 +219,38 @@ export default function HomePage() {
 
         {/* Real testnet proofs */}
         <ProofStrip />
+
+        {/* Demo video */}
+        <section id="demo" className="mx-auto max-w-[1080px] scroll-mt-24 px-5 py-10 sm:py-12">
+          <div className="flex flex-wrap items-end justify-between gap-3">
+            <div>
+              <h2 className="text-xl font-semibold tracking-[-0.03em] sm:text-2xl">Watch the demo</h2>
+              <p className="mt-1.5 text-sm leading-relaxed text-body">
+                2:34 · narration and music. Live-site screenshots and real testnet fills. Test funds only. USDC on
+                testnet has no real value.
+              </p>
+            </div>
+            <a
+              href="/brag.mp4"
+              className="text-sm font-medium text-info underline decoration-info/30 underline-offset-2 hover:text-ink"
+            >
+              Open the .mp4 file
+            </a>
+          </div>
+          <div className="mt-5 overflow-hidden rounded-[26px] border border-line bg-ink shadow-[0_28px_44px_-30px_rgb(20_40_60/.6)]">
+            <video
+              className="block h-auto w-full"
+              controls
+              preload="metadata"
+              playsInline
+              poster="/brag.jpg"
+              aria-label="Autopilot demo video (Stellar testnet)"
+            >
+              <source src="/brag.mp4" type="video/mp4" />
+              Your browser cannot play this video. Open the .mp4 file link above.
+            </video>
+          </div>
+        </section>
 
         {/* Order ticket */}
         <section className="mx-auto max-w-[860px] px-5 py-16 sm:py-20">
