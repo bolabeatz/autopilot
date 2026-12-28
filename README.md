@@ -34,16 +34,16 @@ Then open the live web app while `npm run demo` runs:
 
 - Landing page: http://localhost:3000
 - Dashboard: http://localhost:3000/app (connect a testnet wallet to create a vault and orders)
-- Read-only dashboard, no wallet: http://localhost:3000/app?vault=CD5LPA2JF3EG5AUVAU6FKKDP2TT4VAQLWT7X2NOJ7SNTEDUVYUPLNQPK
+- Read-only dashboard, no wallet: http://localhost:3000/app?vault=CDGZLSRD4Q5ARRT7GBSRFDEKCCYAY6K5V7L6JZGGOMJ3DIMLSWF4ZG2J
 
 The same app is live on Netlify (public host, no setup):
 
 - Landing page: https://autopilot-stellar.netlify.app
-- Read-only dashboard, no wallet: https://autopilot-stellar.netlify.app/app?vault=CD5LPA2JF3EG5AUVAU6FKKDP2TT4VAQLWT7X2NOJ7SNTEDUVYUPLNQPK
+- Read-only dashboard, no wallet: https://autopilot-stellar.netlify.app/app?vault=CDGZLSRD4Q5ARRT7GBSRFDEKCCYAY6K5V7L6JZGGOMJ3DIMLSWF4ZG2J
 
 The public host runs a background keeper every minute (Netlify scheduled function `netlify/functions/keeper-tick.mts`). It calls `/api/keeper/tick` with the shared `KEEPER_TICK_TOKEN` and finds vaults from the factory. The demo faucet and "Run keeper now" are off there. Locally, `npm run demo` or `npm run keeper` runs the keeper loop every 15 s.
 
-The Netlify site is linked to this GitHub repo (`bolabeatz/autopilot`, branch `main`): a push to `main` starts a build and deploy, and the site is public (no Netlify login). On 2026-12-27 the quote asset moved to the official Circle testnet USDC asset (`USDC`, issuer `GBBD47…FLA5`, SAC `CBIELTK6…DAMA`; no real value). The factory was redeployed as `CA6MFBPDNSALJR6GTBTSVBIE6TY2FPXFEWWYSFB2DMTS7HW6JOK5CSFG` (deploy tx `4c4bca721e58b4da3681d36b56450970819286dc7c337ee0bf8e218cf7a7463d`, ledger 6472707) with a vault wasm that accepts swap chains of up to 4 hops (the testnet USDC router routes use up to 4). The end-to-end test passed twice in a row on this factory; the demo vault `CD5LPA2JF3EG5AUVAU6FKKDP2TT4VAQLWT7X2NOJ7SNTEDUVYUPLNQPK` is from the second pass. On the earlier factory `CCE3ZFK…D5R` (retired TUSDC test token), the scheduled public keeper filled limit sell trigger #3 on vault `CDVLETVBAKKIH2OJVFR7N73DMLM27GBQYDKRKAFPOZW7KOZDFSMQ44S7` at 15:16 UTC (tx `5afeffccbaf209cf666cf136c75e76388880ca4a84dade636dc149edcd6efc82`, ledger 6472183). Those earlier fills stay in `docs/evidence.md` as history.
+The Netlify site is linked to this GitHub repo (`bolabeatz/autopilot`, branch `main`): a push to `main` starts a build and deploy, and the site is public (no Netlify login). On 2026-12-27 the quote asset moved to the official Circle testnet USDC asset (`USDC`, issuer `GBBD47…FLA5`, SAC `CBIELTK6…DAMA`; no real value). The factory was redeployed as `CA6MFBPDNSALJR6GTBTSVBIE6TY2FPXFEWWYSFB2DMTS7HW6JOK5CSFG` (deploy tx `4c4bca721e58b4da3681d36b56450970819286dc7c337ee0bf8e218cf7a7463d`, ledger 6472707) with a vault wasm that accepts swap chains of up to 4 hops (the testnet USDC router routes use up to 4). The end-to-end test passed twice in a row on this factory; the e2e vault `CD5LPA2JF3EG5AUVAU6FKKDP2TT4VAQLWT7X2NOJ7SNTEDUVYUPLNQPK` is from the second pass. The read-only demo vault in the links above is `CDGZLSRD4Q5ARRT7GBSRFDEKCCYAY6K5V7L6JZGGOMJ3DIMLSWF4ZG2J` from the 2026-12-28 live-site walkthrough; it shows its two public keeper fills as keeper attempts with tx links. On the earlier factory `CCE3ZFK…D5R` (retired TUSDC test token), the scheduled public keeper filled limit sell trigger #3 on vault `CDVLETVBAKKIH2OJVFR7N73DMLM27GBQYDKRKAFPOZW7KOZDFSMQ44S7` at 15:16 UTC (tx `5afeffccbaf209cf666cf136c75e76388880ca4a84dade636dc149edcd6efc82`, ledger 6472183). Those earlier fills stay in `docs/evidence.md` as history.
 
 `doctor` needs the funded keeper key that `npm run demo` writes to `.env`. With the empty keys from `.env.example`, `doctor` fails four checks: factory deployed, factory config, oracle feed, and keeper funded. If the Reflector feed is older than 300 s, wait for the next update and run `npm run doctor` again.
 
