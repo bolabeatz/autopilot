@@ -26,7 +26,7 @@ Testnet only. Test funds only. USDC on testnet has no real value.
    - oracle and pool prices show numbers (no error text);
    - the faucet buttons and "Run keeper now" are not shown;
    - the keeper line says this public host has no background keeper.
-5. Add the public URL to `README.md` (top of the Judge quickstart).
+5. Add the public URL to `README.md` (top of the Quickstart).
 
 ## Honest limits on a public host
 

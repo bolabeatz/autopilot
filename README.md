@@ -4,11 +4,9 @@ Autopilot is an order desk for Stellar. A user signs one rule with a wallet, and
 
 **Testnet only. No real funds. USDC on testnet has no real value.**
 
-Event: Stellar Hacks: Full Orbit. Deadline: December 29, 2026, 20:00 UTC.
-
 ---
 
-## Judge quickstart
+## Quickstart
 
 From clone to `npm run doctor` to the live web app. No secrets are needed: the demo script creates and funds a testnet keeper key for you.
 
@@ -164,7 +162,7 @@ Oracle aggregator and fresh demo vault rows (2026-12-29, ledgers 6500145-6500147
 
 Requirements: Node `22.12+`. Rust with `cargo` and the pinned `soroban-sdk = 30.0.0` is needed for `npm test` (the contract tests) and to build the contracts. Stellar CLI `30.0.1` is only needed to build/deploy contracts. Without Rust, run `npx vitest run` for the SDK and keeper tests. `@stellar/stellar-sdk` is pinned to `17.4.0`.
 
-Run steps (same as the [Judge quickstart](#judge-quickstart) above; the contracts are already deployed on testnet, see §3):
+Run steps (same as the [Quickstart](#quickstart) above; the contracts are already deployed on testnet, see §3):
 
 ```bash
 npm install                 # install workspaces (sdk, keeper, web)

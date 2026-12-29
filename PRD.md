@@ -63,7 +63,7 @@ Users must watch charts and click each trade by hand. Large sellers move the pri
 
 ## 4. Product scope
 
-### 4.1 MVP — must ship (the judged product)
+### 4.1 MVP — must ship
 
 | # | Feature | Notes |
 |---|---|---|
@@ -149,7 +149,7 @@ Users must watch charts and click each trade by hand. Large sellers move the pri
 | R9 | Keeper | Runs every `KEEPER_INTERVAL_MS` (default 15 s). Skips stale quotes and no-route cases. Retries with backoff. Logs every attempt to the DB. Never logs secrets. |
 | R10 | Web app | Shows vault address, balances, active orders with next run or trigger, and execution history with transaction links. Works with no wallet in read-only mode. |
 | R11 | Health check | `npm run doctor` checks: RPC reachable, contracts deployed, oracle feed fresh, demo pool exists and quote for 10 XLM has < 2% slippage, keeper account funded, DB writable. Exit code 1 on any failure. |
-| R12 | One-command demo | `npm run demo` starts web + keeper and prints the URL. A judge can create an order and see it execute on testnet. |
+| R12 | One-command demo | `npm run demo` starts web + keeper and prints the URL. A user can create an order and see it execute on testnet. |
 | R13 | Honest README | Lists what is real, what is test-only (TUSDC), testnet price limits, contract IDs and sample transaction hashes. |
 
 ---
@@ -171,7 +171,7 @@ Full detail is in ARCHITECTURE.md §8. Short version:
 - **Demo pair is XLM/TUSDC** on a team-seeded Aquarius pool. TUSDC is a test dollar we issue (7 decimals). Seed: 50,000 XLM + 5,000 TUSDC → 1 XLM = 0.10 TUSDC. The README labels it clearly as a test token. The quote asset is a config value; mainnet would use USDC.
 - **Order sizes in the demo: 5–20 XLM.** Over 2% slippage is impossible to accept: the contract caps it at 200 bps.
 - **No SDEX on testnet.** Aquarius only in the MVP. Soroswap is stretch.
-- **Reset safety:** `scripts/seed-pool.ts` recreates the pool and funds accounts. `scripts/doctor.ts` proves it is healthy. Run both before submitting.
+- **Reset safety:** `scripts/seed-pool.ts` recreates the pool and funds accounts. `scripts/doctor.ts` proves it is healthy. Run both after any reset.
 
 ---
 
@@ -193,7 +193,7 @@ Full detail is in ARCHITECTURE.md §8. Short version:
 - The keeper's failed attempts leave no on-chain change and appear as "waiting" with a reason.
 - `npm run doctor` passes on a clean machine.
 - `cargo test` and `npm test` pass with zero warnings in the key crates.
-- Submission has: public repo, README, contract IDs, 5+ sample tx hashes, and a 2-minute video (optional).
+- The repo has a public README with contract IDs and sample tx hashes, and a short demo video.
 
 ---
 
@@ -204,43 +204,15 @@ Full detail is in ARCHITECTURE.md §8. Short version:
 | Testnet pool depth or pricing is odd | High | Seeded TUSDC/XLM pool, small orders, on-chain slippage cap, oracle floor, `doctor`. |
 | Calling the Aquarius router from a contract is harder than expected | High | Day-1 spike. Fallback: Soroswap "execute from your own contract" path (explicitly supports smart wallets). If both fail, stop and re-scope before Day 3. |
 | Reflector testnet feed stale or has unexpected decimals | Medium | Day-1 spike; normalize in one helper; `doctor` checks freshness; test fixtures. |
-| Testnet reset wipes pools/contracts | Medium | `deploy` + `seed` scripts are idempotent; `deployments/testnet.json` is regenerated; `doctor` before submission. |
+| Testnet reset wipes pools/contracts | Medium | `deploy` + `seed` scripts are idempotent; `deployments/testnet.json` is regenerated; run `doctor` after any reset. |
 | Scope creep into delegated auth or passkeys | High | MVP gate: S1–S4 only after all MVP acceptance criteria pass. |
 | Time (8 days) | High | DCA + trigger sell first. Buy-the-dip is optional. No polish before working. |
-| Judges cannot run it | Medium | One command, no secrets needed to view; demo script funds test keys via Friendbot; README tested on a fresh clone. |
+| New users cannot run it | Medium | One command, no secrets needed to view; demo script funds test keys via Friendbot; README tested on a fresh clone. |
 | Contract bug loses user funds | Medium | Testnet only. Checks-effects-interactions, atomic revert, invariants in §9 of ARCHITECTURE.md. |
 
 ---
 
-## 11. Timeline (Dec 21–29, 2026)
-
-| Day | Date | Work | Exit check |
-|---|---|---|---|
-| 1 | Dec 21 | Spikes: Aquarius quote + swap from a contract on testnet; Reflector read; repo scaffold; deploy factory + vault. | One real testnet swap through a contract, or a clear fallback plan. |
-| 2 | Dec 22 | Vault: deposit/withdraw, create/cancel, DCA + trigger orders, pause, views. Unit tests. | `cargo test` green; testnet tx for create/cancel/withdraw. |
-| 3 | Dec 23 | Execute path: oracle floor, slippage, router call, balance delta, events. Tests. | Real DCA execution and trigger execution on testnet. |
-| 4 | Dec 24 | Keeper worker + SQLite + quote/oracle clients + retry/waiting logic. | Keeper executes a due order without manual calls. |
-| 5 | Dec 25 | Web app: connect, vault, deposit, create order, dashboard, history. | Full flow in a browser on testnet. |
-| 6 | Dec 26 | `doctor`, `seed`, `move-price`, demo scripts, one-command demo. Stretch only if green. | Fresh clone → `npm run demo` works. |
-| 7 | Dec 27 | Two full rehearsals, README, evidence file, video (optional). | Submission checklist complete. |
-| 8 | Dec 28–29 | Buffer, final rehearsal, submit early. | Submitted. |
-
----
-
-## 12. Submission checklist
-
-- [ ] Public repo with full source and an MIT license.
-- [ ] README: what it does, who it is for, how to run, env vars (names only), one command, contract IDs, tx hashes, what is real, what is mocked, limits.
-- [ ] Contracts deployed on testnet and verified with `stellar contract verify` if time allows.
-- [ ] `npm run doctor` passes.
-- [ ] Demo video (optional, 2 minutes): DCA fill, limit sell fill, stop-loss fill, cancel + withdraw, keeper waiting on a stale feed or thin quote.
-- [ ] Honest note on testnet liquidity and TUSDC.
-- [ ] No secrets, no private keys, no `.env` in the repo.
-- [ ] Submitted on DoraHacks.
-
----
-
-## 13. Glossary
+## 11. Glossary
 
 - **DCA (dollar-cost averaging):** buy or sell a fixed amount on a fixed schedule.
 - **Trigger order:** an order that runs when the price crosses a target. A limit sell triggers on a high price; a stop-loss triggers on a low price.

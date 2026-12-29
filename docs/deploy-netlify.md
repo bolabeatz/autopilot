@@ -37,7 +37,7 @@ Netlify runs Next.js 13.5 and later with its Next.js runtime (the OpenNext adapt
    - `/api/demo-token` answers `{"enabled":false,"token":null}`;
    - `/api/keeper/tick` without a token answers 403;
    - the landing page shows eight testnet proof links, and the share card image loads.
-5. Add the public URL to `README.md` (top of the Judge quickstart).
+5. Add the public URL to `README.md` (top of the Quickstart).
 
 `netlify.toml` already has the plugin block below. Keep it: without the plugin, Netlify uploads only the static `.next` files, the pages and `/api/health` answer 404, and the build log has no "Using Next.js Runtime" line.
 

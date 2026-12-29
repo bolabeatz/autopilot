@@ -43,7 +43,7 @@ Autopilot has three parts:
 | Tests | `cargo test`, `vitest` | Contract tests are mandatory; Playwright optional |
 | Scripts | `tsx` scripts under `scripts/` | `doctor`, `seed-pool`, `move-price`, `e2e` |
 
-Pinned versions are non-negotiable (hackathon brief). Do not upgrade dependencies.
+Pinned versions are locked to the tested set. Do not upgrade dependencies.
 
 ---
 
@@ -611,10 +611,10 @@ Owner calls `cancel_order(id)` (sets `Cancelled`) or `withdraw(asset, amount)`. 
 4. **Order size 5–20 XLM.** On the seeded pool the price impact is under 0.1%. On public pools the measured hit is under 2% at 50 XLM. The UI and keeper warn above the soft cap; the contract enforces the 2% max.
 5. **On-chain slippage guard.** `min_out >= oracle_floor`; keeper also refuses if the quote is worse than the floor ("price off market"). Bad pools cannot fill.
 6. **No route / stale feed = waiting.** Orders wait; no money moves; the UI shows why. The keeper retries with backoff.
-7. **Reset-safe scripts.** Testnet is wiped 2–4 times a year. `deploy` + `seed` rebuild everything; `doctor` proves health. Run both before submitting. Evidence is re-recorded after any reset.
+7. **Reset-safe scripts.** Testnet is wiped 2–4 times a year. `deploy` + `seed` rebuild everything; `doctor` proves health. Run them after any reset and re-record the evidence.
 8. **`move-price` demo helper.** A tiny swap in our seeded pool moves the price to the stop-loss or limit target. It makes the trigger demo deterministic and takes seconds.
 
-### 8.3 What we tell judges
+### 8.3 How we state the limits
 
 Put the measured table in the README. State: testnet public pools are thin and mispriced; we use a seeded test pool and small orders; mainnet depth comes from Aquarius, Soroswap, Curve and the Stellar order book.
 
@@ -679,7 +679,7 @@ On testnet, from a fresh key:
 5. Create an order, cancel it, withdraw; assert balances.
 6. Print every tx hash and append to `docs/evidence.md`.
 
-`e2e.ts` is the release gate. If it passes twice in a row, the MVP is ready to submit.
+`e2e.ts` is the release gate. If it passes twice in a row, the code is ready for a testnet release.
 
 ---
 
@@ -697,7 +697,7 @@ On testnet, from a fresh key:
 | `npm run doctor` | Health checks; exit 1 on failure |
 | `npm run keeper` | Run the keeper loop alone |
 | `npm run dev` | Run the web app alone (port 3000) |
-| `npm run demo` | Start web + keeper together for judges |
+| `npm run demo` | Start web + keeper together |
 | `npm run e2e` | Full testnet integration test |
 | `npm run move-price -- --to 0.095` | Move the seeded pool price down/up |
 
@@ -713,7 +713,7 @@ On testnet, from a fresh key:
 8. `KEEPER_SECRET` present and matches a funded account.
 Output: a table with pass/fail per check.
 
-### 11.3 Evidence and submission
+### 11.3 Evidence and docs
 
 - `docs/evidence.md`: date, ledger, tx hash, link, what it proves. Append from `e2e.ts`, `deploy`, `seed`.
 - `docs/testnet-liquidity.md`: the measured table + the seeded pool parameters.
@@ -743,7 +743,7 @@ Output: a table with pass/fail per check.
 
 ## 14. Stretch: delegated auth (CAP-71) — design sketch only
 
-**Goal:** prove that the same rules can run from the user's own smart account, using Protocol 27 delegation. Build only after the MVP is submitted-ready.
+**Goal:** prove that the same rules can run from the user's own smart account, using Protocol 27 delegation. Build only after the MVP is complete.
 
 1. **Smart account:** a `ModularAccount` (from the `soroban-examples` delegate-auth example, or OpenZeppelin's account) with a passkey signer from Smart Account Kit. The smart account becomes the vault owner and holds the funds.
 2. **`PolicyDelegate` contract:** registered as an allowed delegate on the smart account. Its `__check_auth` receives the auth contexts. It checks:
@@ -777,7 +777,7 @@ Timebox: S1–S4 on day 1. If S1 **and** S4 both fail, stop and re-scope before 
 
 ## 16. Document map
 
-- `PRD.md` — what, who, scope, requirements, timeline.
+- `PRD.md` — what, who, scope, requirements, glossary.
 - `ARCHITECTURE.md` — this file.
 - `README.md` — current testnet release, run steps, proof links and honest limits.
 - `docs/evidence.md` — append-only proof log.

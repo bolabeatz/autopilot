@@ -485,3 +485,11 @@ Notes (2026-12-29):
 - Pushed commit `9dd747d` to `origin/main` and redeployed the Railway `web` service with `railway up --service web --detach` from the local tree at `9dd747d`. New deployment `19e13fad-e608-4c9d-9bed-f98db7dc2c6e` (2026-12-29T09:08:35Z): SUCCESS. It replaces deployment `879263b8-82e8-4c67-b7b0-e0c0907035bb`. The `keeper` service was not redeployed.
 - Live checks after the deploy: `GET /` -> 200 and the page uses only `/demo.mp4` and `/demo.jpg`; `GET /demo.mp4` -> 206 `video/mp4` (24,176,556 bytes); `GET /brag.mp4` -> 206 `video/mp4` (same file through the rewrite); `GET /demo.jpg` and `GET /brag.jpg` -> image/jpeg (118,727 bytes); `GET /app?vault=CCPRLNVC…OP4` -> 200; `GET /api/state?vault=CCPRLNVC…OP4` -> 200 with 16 attempts, balances 40 XLM + 80.5547714 testnet USDC; `GET /api/health` -> `ok: true`, all 7 checks pass.
 - Temporary Railway project tokens used for the deploys were deleted; the project token list is empty. No testnet state changed.
+
+## 2026-12-29: Remove hackathon deadline and event framing from the main docs
+
+Notes (2026-12-29):
+- `README.md`: removed the event and deadline line (`Event: Stellar Hacks: Full Orbit. Deadline: December 29, 2026, 20:00 UTC.`); renamed `Judge quickstart` to `Quickstart` and updated the link to it (also in `docs/deploy-vercel.md` and `docs/deploy-netlify.md`).
+- `PRD.md`: removed the "(the judged product)" label, changed judge/submission wording to user and release wording, removed the "Submission has..." metric line, removed the timeline section and the submission checklist (including the DoraHacks line), and renumbered the Glossary to section 11. The `Claims we must NOT make` list is unchanged.
+- `ARCHITECTURE.md`: removed the "hackathon brief" note, renamed the wording and section headings that addressed judges or submission, and pointed the links index at the PRD sections that remain.
+- No app code changed and no testnet state changed. Local markdown link and anchor check passed.
