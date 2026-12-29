@@ -67,7 +67,7 @@ Exact evidence links:
 - Railway public keeper fill on the fresh demo vault (5 XLM -> testnet USDC): [`965574b8…492`](https://stellar.expert/explorer/testnet/tx/965574b80383ec5b69a0215dbd80689faedf208133e711dc9f250a4b69937492)
 - Sample rows and details: [§4 Evidence](#4-evidence-real-testnet-transactions)
 - Measured testnet liquidity and demo pool settings: [`docs/testnet-liquidity.md`](docs/testnet-liquidity.md)
-- Demo video (2:34, narration + music): [`brag.mp4`](https://autopilot-stellar.up.railway.app/brag.mp4) (Railway site) — source file: [`apps/web/public/brag.mp4`](https://github.com/bolabeatz/autopilot/blob/main/apps/web/public/brag.mp4) — poster: [`apps/web/public/brag.jpg`](https://github.com/bolabeatz/autopilot/blob/main/apps/web/public/brag.jpg); recording script: [`docs/demo-script.md`](docs/demo-script.md)
+- Demo video (2:34, narration + music): [`brag.mp4`](https://autopilot-stellar.up.railway.app/brag.mp4) (Railway site) — source file: [`apps/web/public/brag.mp4`](https://github.com/bolabeatz/autopilot/blob/main/apps/web/public/brag.mp4) — poster: [`apps/web/public/brag.jpg`](https://github.com/bolabeatz/autopilot/blob/main/apps/web/public/brag.jpg)
 - Public host guide (Railway, main host): [`docs/deploy-railway.md`](docs/deploy-railway.md)
 - Public host guide (Netlify, earlier host): [`docs/deploy-netlify.md`](docs/deploy-netlify.md)
 - Day-1 spike results (Aquarius router, Reflector, TTL): [`docs/spikes.md`](docs/spikes.md)
