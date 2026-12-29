@@ -493,3 +493,12 @@ Notes (2026-12-29):
 - `PRD.md`: removed the "(the judged product)" label, changed judge/submission wording to user and release wording, removed the "Submission has..." metric line, removed the timeline section and the submission checklist (including the DoraHacks line), and renumbered the Glossary to section 11. The `Claims we must NOT make` list is unchanged.
 - `ARCHITECTURE.md`: removed the "hackathon brief" note, renamed the wording and section headings that addressed judges or submission, and pointed the links index at the PRD sections that remain.
 - No app code changed and no testnet state changed. Local markdown link and anchor check passed.
+
+## 2026-12-29: Git history rewrite (removed internal files and old email)
+
+Notes (2026-12-29):
+- Rewrote `main` with `git filter-repo` to remove from all history: `AGENTS.md`, `CLAUDE.md`, `ARCHITECTURE_ESSENTIALS.md`, `project_structure.md`, `docs/submission.md`, `docs/demo-script.md`, `brag-output/`, and the pre-rename `apps/web/public/brag.mp4` and `brag.jpg` blobs. Also scrubbed the old team email from the docs history. The top tree did not change (`3593862069e502ac3fd96f2399681349e8243d9a`).
+- History went from 93 to 85 commits (8 commits that only added or removed the purged files became empty and were dropped). Old top commit `3e81673` became `08064d5`; the old `origin/main` `9740755` was part of the rewritten chain. Earlier short commit hashes quoted in this log and in README history no longer resolve on GitHub; the old-to-new map is kept in the local backup folder.
+- Backup before the rewrite: `.local-drafts/autopilot-pre-rewrite-20261229.bundle` (126,050,097 bytes, ignored by git, sha256 `ebfec555784e99d580f3047197d690796fe8753a40046dbb018dc08d24deac7d`). A test clone from the bundle matched the old HEAD and tree.
+- Force-pushed `main` with `--force-with-lease` (old remote `9740755`). Checked after the push: new `main` is `08064d5` with the same tree; no purged path and no old email in the new history. GitHub can still serve old commits by direct SHA for a while from its cache (checked: old commits answered 200 right after the push); GitHub Support can purge cached commits on request.
+- The local workspace still has Freebuff snapshot refs under `refs/freebuff/` that point to the old history; they were not changed. No app code changed and no testnet state changed.
