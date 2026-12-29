@@ -31,7 +31,12 @@ Railway is the main public host since 2026-12-28. It runs current `main` code an
   - Make a project token in Railway → Project → Settings → Tokens (or `projectTokenCreate` in the GraphQL API).
 - Token for automation: `RAILWAY_API_TOKEN` (account token, Freebuff project secret) creates the project, services, variables and domains through the Railway GraphQL API (`https://backboard.railway.com/graphql/v2`). The CLI `railway link` answered `Unauthorized` with this account token; the CLI deploys used a project token instead. Temporary project tokens created for a deploy are deleted after use.
 
-## Checks (2026-12-29, code commit `07610ba`)
+## Checks (2026-12-29 07:45 UTC, keeper redeployed from `main`)
+
+- `keeper` deployment `e86ee933-6e39-484a-9336-cf89426a5c01`: SUCCESS (build command `echo no build for keeper`, start `npm run keeper`, volume `/data`). It uploads the local tree at `main` (`f2e27e1` history sync overlap fix `RESCAN_OVERLAP_LEDGERS = 120` plus the two docs commits after it). Logs: `[keeper] started for GAEHJTD72ELYGBK4UWPZPGWZYBSKFURCEKGBU32G2QWDSVYYYDNCS4FW every 15000 ms`, then a tick every 15 s: `[keeper] tick {"checked":1,"executed":0,"waiting":0,"failed":0,"pending":0,"notDue":0,"triggerWaiting":1}`. The one checked vault is the demo vault `CCPRLNVC…OP4` (its limit-sell trigger waits for the target price); no `history sync failed` line. The `web` service is still on deployment `0a2a4998-b938-4eae-ba2b-172c3ff3c40a` (build `07610ba`) and was not redeployed.
+- Previous `keeper` deployment `525fca53-0c65-4ee6-aa60-2a26312877fe` (build `07610ba`) is superseded.
+
+## Checks (2026-12-29 06:17-06:31 UTC, code commit `07610ba`)
 
 - `web` deployment `0a2a4998-b938-4eae-ba2b-172c3ff3c40a`: SUCCESS. Previous deployment in the same release: `2947a435-3c04-4b7f-808f-1a4ffe6c2ba9` (first build with the new factory, fresh demo vault and `/data` volume; the later one adds the oracle-aggregator UI wording).
 - `keeper` deployment `525fca53-0c65-4ee6-aa60-2a26312877fe`: SUCCESS. Logs: `[keeper] started for GAEHJTD72ELYGBK4UWPZPGWZYBSKFURCEKGBU32G2QWDSVYYYDNCS4FW every 15000 ms`, `[keeper] discovered 3 vault(s) from the factory`, `[keeper] history: added 1 filled attempt(s) from chain events`, then a tick every 15 s; it later discovered more vaults as e2e created them.
