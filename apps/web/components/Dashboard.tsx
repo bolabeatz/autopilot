@@ -425,7 +425,7 @@ export default function Dashboard({
                   }`}
                   aria-hidden="true"
                 />
-                Reflector oracle · triggers use this
+                Autopilot oracle · triggers use this
               </p>
               {!pricesReady ? (
                 <>
@@ -448,8 +448,8 @@ export default function Dashboard({
                   <p className="mono mt-2 text-xs text-quiet">updated {prices.oracle.ageSecs} s ago</p>
                   {!prices.oracle.fresh ? (
                     <p className="mt-2 text-sm font-medium text-warn">
-                      Stale oracle: no order can fill until the price updates (Reflector updates about every 5
-                      minutes).
+                      Stale oracle: no order can fill until the price updates (the oracle contract reads Reflector
+                      first, then Chainlink when Reflector is stale).
                     </p>
                   ) : null}
                 </>

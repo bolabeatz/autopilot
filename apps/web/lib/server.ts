@@ -48,7 +48,7 @@ export function aquariusUrl(): string {
 }
 
 export function demoMaxOrderXlm(): number {
-  const parsed = Number(process.env.DEMO_MAX_ORDER_XLM ?? "20");
+  const parsed = Number(process.env.DEMO_MAX_ORDER_XLM ?? "1000");
   return Number.isFinite(parsed) && parsed >= 0 ? parsed : 20;
 }
 

@@ -18,7 +18,7 @@ const TICKER = [
 
 const CHECKS = [
   ["Due time or target", "The vault reads the order on-chain. Not the keeper."],
-  ["Oracle freshness", "The Reflector price must be under 300 seconds old."],
+  ["Oracle freshness", "The oracle price must be under 300 seconds old. An oracle contract reads Reflector first and falls back to Chainlink."],
   ["Slippage floor", "Output must stay within your max slippage. Default 1%, cap 2%."],
   ["Real received amount", "Measured from the vault's own balance increase."],
   ["Your funds stay yours", "Only you can withdraw, cancel orders or pause the vault."],
@@ -54,7 +54,7 @@ const FAQ = [
   },
   {
     q: "The pool price differs from the oracle price. Why?",
-    a: "Testnet USDC pools are shared and can trade far from the Reflector USD price. The oracle floor is a minimum only: a fill must pay at least the floor, so a sell can pay more and a buy waits if its route pays less.",
+    a: "Testnet USDC pools are shared and can trade far from the oracle price. The oracle floor is a minimum only: a fill must pay at least the floor, so a sell can pay more and a buy waits if its route pays less.",
   },
   {
     q: "Who holds my funds?",

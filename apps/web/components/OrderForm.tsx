@@ -33,19 +33,19 @@ const TYPES: Array<{ id: OrderType; label: string; short: string; help: string }
     id: "limit-sell",
     label: "Limit sell",
     short: "Limit sell",
-    help: "Sell XLM when the Reflector price is at or above your target. One-shot.",
+    help: "Sell XLM when the oracle price is at or above your target. One-shot.",
   },
   {
     id: "stop-loss",
     label: "Stop-loss",
     short: "Stop-loss",
-    help: "Sell XLM when the Reflector price is at or below your target. One-shot.",
+    help: "Sell XLM when the oracle price is at or below your target. One-shot.",
   },
   {
     id: "buy-dip",
     label: "Buy-the-dip",
     short: "Buy-the-dip",
-    help: "Spend USDC to buy XLM when the Reflector price is at or below your target. One-shot.",
+    help: "Spend USDC to buy XLM when the oracle price is at or below your target. One-shot.",
   },
 ];
 
@@ -119,7 +119,7 @@ export default function OrderForm({
       const raw = parseUnits(amount);
       if (raw > 0n) {
         const out = expectedOut(raw, BigInt(oraclePrice7), sellXlm);
-        estimate = `${formatUnits(out)} ${outUnit} at the current Reflector price (before slippage)`;
+        estimate = `${formatUnits(out)} ${outUnit} at the current oracle price (before slippage)`;
       }
     } catch {
       estimate = null;
@@ -239,7 +239,7 @@ export default function OrderForm({
     <section className={CARD}>
       <h2 className="display text-3xl">Create an order</h2>
       <p className="mt-3 text-sm leading-relaxed text-body">
-        Demo size: 5–20 XLM. Slippage is capped at 2% by the vault. USDC on testnet has no real value.
+        Sell-XLM orders up to 1000 XLM (soft keeper guard). Slippage is capped at 2% by the vault. USDC on testnet has no real value.
       </p>
 
       <div className="mt-5 flex flex-wrap gap-2">
@@ -361,7 +361,7 @@ export default function OrderForm({
           ) : null}
           {oraclePrice7 ? (
             <p className="mono mt-1.5 text-xs text-quiet">
-              Current Reflector price: {formatPrice(oraclePrice7)}
+              Current oracle price: {formatPrice(oraclePrice7)}
               {targetText ? ` · Target: ${targetText}` : ""}
             </p>
           ) : (

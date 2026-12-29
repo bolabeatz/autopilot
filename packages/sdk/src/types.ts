@@ -9,7 +9,15 @@ export interface Deployment {
   horizonUrl: string;
   factory: string;
   router: string;
+  /** Price oracle contract pinned by the factory (the Autopilot Oracle aggregator). */
   oracle: string;
+  /** Feeds the oracle aggregator reads: Reflector primary, Chainlink fallback. */
+  oracleSources?: {
+    primary: string;
+    fallback: string;
+    fallbackDataId: string;
+  };
+  oracleDeployTx?: string;
   xlm: string;
   quoteAsset: {
     code: string;

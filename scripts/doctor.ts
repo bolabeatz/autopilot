@@ -150,6 +150,37 @@ async function main(): Promise<void> {
     add("factory config", false, err instanceof Error ? err.message.slice(0, 100) : "factory config read failed");
   }
 
+  // 3c. The oracle aggregator pins the Reflector primary and Chainlink fallback it reads.
+  try {
+    const expected = deployment.oracleSources;
+    if (!expected) throw new Error("deployments/testnet.json has no oracleSources");
+    if (!source) throw new Error("no funded account to simulate from");
+    const raw = await simulateView<Record<string, unknown>>(
+      server,
+      TESTNET_PASSPHRASE,
+      source,
+      deployment.oracle,
+      "sources",
+    );
+    const hexOf = (v: unknown): string => {
+      if (typeof v === "string") return v.toLowerCase().replace(/^0x/, "");
+      if (v instanceof Uint8Array) return Buffer.from(v).toString("hex");
+      if (Array.isArray(v)) return Buffer.from(v as number[]).toString("hex");
+      return "";
+    };
+    const ok =
+      raw.primary === expected.primary &&
+      raw.fallback === expected.fallback &&
+      hexOf(raw.fallback_data_id) === expected.fallbackDataId.toLowerCase();
+    add(
+      "oracle sources",
+      ok,
+      ok ? "primary Reflector and fallback Chainlink match the deployment" : "oracle sources do not match deployments/testnet.json",
+    );
+  } catch (err) {
+    add("oracle sources", false, err instanceof Error ? err.message.slice(0, 100) : "oracle sources read failed");
+  }
+
   // 4. Reflector feed fresh and decimals sane.
   let oraclePrice7: bigint | null = null;
   try {

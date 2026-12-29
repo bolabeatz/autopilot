@@ -12,12 +12,12 @@ const TYPES = [
   {
     wheel: "Limit sell",
     title: "Limit sell",
-    body: "Sell XLM when the Reflector oracle price is at or above your target.",
+    body: "Sell XLM when the oracle price is at or above your target.",
   },
   {
     wheel: "Stop-loss",
     title: "Stop-loss",
-    body: "Sell XLM when the Reflector oracle price is at or below your target.",
+    body: "Sell XLM when the oracle price is at or below your target.",
   },
   {
     wheel: "Buy-the-dip",

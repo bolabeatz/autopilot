@@ -5,7 +5,7 @@ export const XLM_CODE = "XLM";
 export const TX_EXPLORER = "https://stellar.expert/explorer/testnet/tx/";
 export const CONTRACT_EXPLORER = "https://stellar.expert/explorer/testnet/contract/";
 /** Testnet demo vault from the 2026-12-28 live-site walkthrough; used for the one-click read-only view. */
-export const DEMO_VAULT = "CDGZLSRD4Q5ARRT7GBSRFDEKCCYAY6K5V7L6JZGGOMJ3DIMLSWF4ZG2J";
+export const DEMO_VAULT = "CCPRLNVCSEPCJFBHB3DZD4INQZWBQJ7FLA5HAHFFLUCKYPU3JCTCWOP4";
 
 /** Parse a decimal string (max 7 decimals) into raw units. No floating point for money. */
 export function parseUnits(value: string, decimals = DECIMALS): bigint {

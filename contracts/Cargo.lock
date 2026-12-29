@@ -195,6 +195,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "autopilot-oracle"
+version = "0.1.0"
+dependencies = [
+ "soroban-sdk",
+]
+
+[[package]]
 name = "autopilot-vault"
 version = "0.1.0"
 dependencies = [

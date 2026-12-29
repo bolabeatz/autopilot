@@ -45,7 +45,7 @@ const EVIDENCE_PATH = repoPath("docs/evidence.md");
 const NETWORK_PASSPHRASE = TESTNET_PASSPHRASE;
 const XLM = 10_000_000n;
 const QUOTE = 10_000_000n;
-/** XLM sold per trigger order in the e2e run (below the keeper soft cap of 20 XLM). */
+/** XLM sold per trigger order in the e2e run (small demo amount). */
 const SELL_XLM_AMOUNT = 5n * XLM;
 const MAX_SELL_SLIPPAGE_BPS = 200;
 
@@ -275,15 +275,17 @@ async function main(): Promise<void> {
     log(`oracle ${oracle.price7} before ${why}; shared testnet USDC pools are not moved`);
   };
 
-  // 4. DCA buy: 10 USDC -> XLM, budget 20 USDC, every 60 s.
+  // 4. DCA buy: 10 USDC -> XLM, budget 30 USDC, every 60 s. The 30 USDC budget keeps the
+  // order active when the local keeper and the public Railway keeper race on the same vault.
   const dcaRes = await (async () => {
+    // The demo pool price can sit up to the 200 bps slip cap away from the oracle after buys.
     const tx = await createDca(server, NETWORK_PASSPHRASE, owner.publicKey(), vault, {
       tokenIn: deployment.quoteAsset.sac,
       tokenOut: deployment.xlm,
       amountPerRun: 10n * QUOTE,
-      totalBudget: 20n * QUOTE,
+      totalBudget: 30n * QUOTE,
       intervalSecs: 60,
-      maxSlippageBps: 100,
+      maxSlippageBps: 200,
     });
     return send(server, tx, owner);
   })();
@@ -292,7 +294,7 @@ async function main(): Promise<void> {
     new Date().toISOString().slice(0, 10),
     dcaRes.ledger,
     dcaRes.hash,
-    `created DCA order #${dcaId}: 10 ${Q} -> XLM every 60 s, budget 20 ${Q}`,
+    `created DCA order #${dcaId}: 10 ${Q} -> XLM every 60 s, budget 30 ${Q}`,
   );
   log(`dca order id: ${dcaId}`);
 
@@ -339,7 +341,10 @@ async function main(): Promise<void> {
   );
 
   const afterDca = await getOrder(server, NETWORK_PASSPHRASE, keeper.publicKey(), vault, dcaId);
-  if (afterDca.remainingIn !== 10n * QUOTE) throw new Error(`unexpected remaining_in ${afterDca.remainingIn}`);
+  const spent = 30n * QUOTE - afterDca.remainingIn;
+  if (spent < 10n * QUOTE || spent > 20n * QUOTE || spent % (10n * QUOTE) !== 0n) {
+    throw new Error(`unexpected remaining_in ${afterDca.remainingIn} (spent ${spent})`);
+  }
   if (afterDca.nextRunAt <= before.nextRunAt) throw new Error("next_run_at did not advance");
   const snapAfterDca = await readVaultSnapshot(chain, vault);
   log(
@@ -360,6 +365,7 @@ async function main(): Promise<void> {
   log(`oracle price7: ${oraclePrice.price7} (raw ${oraclePrice.rawPrice}, updatedAt ${oraclePrice.updatedAt})`);
   const target = (oraclePrice.price7 * 105n) / 100n;
   const triggerRes = await (async () => {
+    // Buy direction uses the 200 bps slip cap: the demo pool can sit near the oracle floor after buys.
     const tx = await createTrigger(server, NETWORK_PASSPHRASE, owner.publicKey(), vault, {
       tokenIn: deployment.quoteAsset.sac,
       tokenOut: deployment.xlm,
@@ -367,7 +373,7 @@ async function main(): Promise<void> {
       triggerPrice: target,
       direction: "below",
       expiresAt: Math.floor(Date.now() / 1000) + 3600,
-      maxSlippageBps: 100,
+      maxSlippageBps: 200,
     });
     return send(server, tx, owner);
   })();

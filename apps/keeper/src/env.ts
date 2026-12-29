@@ -8,7 +8,7 @@ const schema = z.object({
   KEEPER_SECRET: z.string().regex(/^S[A-Z2-7]{55}$/, "KEEPER_SECRET must be a testnet secret key (S...)"),
   KEEPER_INTERVAL_MS: z.coerce.number().int().min(1000).default(15000),
   KEEPER_DRY_RUN: z.coerce.number().int().min(0).max(1).default(0),
-  DEMO_MAX_ORDER_XLM: z.coerce.number().int().min(0).default(20),
+  DEMO_MAX_ORDER_XLM: z.coerce.number().int().min(0).default(1000),
   DATA_DIR: z.string().default("./data"),
   NETWORK_PASSPHRASE: z.string().default(TESTNET_PASSPHRASE),
 });

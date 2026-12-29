@@ -101,6 +101,8 @@ async function main(): Promise<void> {
     deployment.xlm,
     deployment.quoteAsset.sac,
     deployment.demoPool,
+    deployment.oracleSources?.primary ?? "",
+    deployment.oracleSources?.fallback ?? "",
   ].filter((v): v is string => Boolean(v));
   const accounts = [deployment.quoteAsset.issuer].filter((v): v is string => Boolean(v));
   const hashes = collectTxHashes();

@@ -18,7 +18,7 @@ Autopilot has three parts:
 
 - **The chain enforces the rule.** The keeper is open and untrusted. The vault checks every rule at execution time.
 - **Fail closed.** If a check fails, the transaction reverts. No partial fill, no silent skip, no funds moved.
-- **Small MVP first.** One pair (XLM + quote asset), one venue (Aquarius), one oracle (Reflector). Stretch features come after the MVP is green.
+- **Small MVP first.** One pair (XLM + quote asset), one venue (Aquarius), one oracle contract (`autopilot-oracle`: Reflector primary + Chainlink fallback). Stretch features come after the MVP is green.
 - **Honest demo.** Testnet limits are measured and written down. No mock is presented as real.
 - **Boring tech.** Rust/Soroban for the contracts, TypeScript/Node for everything else, SQLite for the index. No extra services.
 
@@ -40,7 +40,7 @@ Autopilot has three parts:
 | Keeper | Node script (TypeScript, `tsx`) | Uses SDK + SQLite; one loop |
 | DEX venue | Aquarius AMM router | Testnet router `CBCFTQSPDBAIZ6R6PJQKSQWKNKWH2QIV3I4J72SHWBIK3ADRRAM5A6GD` |
 | DEX API | Aquarius external API v2 | `https://amm-api-testnet.aqua.network/api/external/v2` (free, no key) |
-| Oracle | Reflector (SEP-40 feed) | Testnet address from Stellar docs; confirmed on day 1 |
+| Oracle | `autopilot-oracle` aggregator (`contracts/oracle`): Reflector SEP-40 primary + Chainlink Data Feeds fallback | Pinned by the factory as the single oracle address; see §17 |
 | Tests | `cargo test`, `vitest` | Contract tests are mandatory; Playwright optional |
 | Scripts | `tsx` scripts under `scripts/` | `doctor`, `seed-pool`, `move-price`, `e2e` |
 
@@ -368,7 +368,7 @@ Rules:
 - **Backoff:** a waiting attempt does not create a new attempt row more often than once per 60 seconds per order per reason.
 - **Fees:** the keeper account (`KEEPER_SECRET`) pays. `scripts/demo` generates it and funds it through Friendbot. Keep at least 5 XLM in it; `doctor` checks.
 - **Dry run:** `KEEPER_DRY_RUN=1` logs the plan and writes `pending`-style rows without sending.
-- **Small orders:** `DEMO_MAX_ORDER_XLM` (default 20) is checked by the keeper and the UI. This is a soft guard; the contract hard cap is the user's slippage.
+- **Small orders:** `DEMO_MAX_ORDER_XLM` (default 1000 since 2026-12-29; was 20) is checked by the keeper and the UI. This is a soft guard; the contract hard cap is the user's slippage.
 - **No secrets in logs.** Never print the secret or the signed XDR.
 
 ### 5.3 Index / refresh strategy
@@ -534,7 +534,7 @@ No secrets in this file. Keys for deploy live only in `.env`.
 | `ADMIN_SECRET` | scripts (`seed-pool`, `move-price`) | **yes** | — (testnet only; can be `DEPLOY_SECRET`) |
 | `KEEPER_INTERVAL_MS` | keeper | no | `15000` |
 | `KEEPER_DRY_RUN` | keeper | no | `0` |
-| `DEMO_MAX_ORDER_XLM` | keeper, web | no | `20` |
+| `DEMO_MAX_ORDER_XLM` | keeper, web | no | `1000` (was `20`; raised 2026-12-29) |
 | `DATA_DIR` | keeper, web | no | `./data` |
 | `DEMO_TICK_TOKEN` | web | **yes (demo only)** | generated into `.env` by `npm run demo` |
 | `SOROSWAP_API_KEY` | sdk (stretch) | **yes** | unset |
@@ -737,7 +737,7 @@ Output: a table with pass/fail per check.
 
 - Keeper tick caps work at 10 orders per tick. More orders wait for later ticks.
 - One simulation per order per tick; no retry loops inside a tick.
-- Soft caps: `DEMO_MAX_ORDER_XLM=20`; the pool seed is 50k XLM / 5k TUSDC. These are demo settings, not product limits.
+- Soft caps: `DEMO_MAX_ORDER_XLM` default 1000 XLM (was 20); early TUSDC pool seed was 50k XLM / 5k TUSDC. These are demo settings, not product limits.
 - The web app reads only SQLite (instant). On-chain refresh happens in the keeper or on demand.
 
 ---
@@ -784,3 +784,19 @@ Timebox: S1–S4 on day 1. If S1 **and** S4 both fail, stop and re-scope with th
 - `project_structure.md` — repo tree and file map.
 - `AGENTS.md` — working agreement for coding agents.
 - `CLAUDE.md` — same agreement for Claude Code (kept in sync).
+
+---
+
+## 17. Update 2026-12-29: oracle aggregator, new factory, persistent volume, soft cap
+
+1. **Oracle aggregator (`contracts/oracle`, crate `autopilot-oracle`).** The factory pins one oracle address (`CC6FHHC44B7YJWNWVJHJYZ7FNOK2WJMHS6BGB75IQBZ3TEKAJ34J4AIW`), which is the aggregator contract. Vault and factory Rust code did not change. The aggregator reads two sources:
+   - Primary: Reflector SEP-40 external feed `CCYOZJCOPG34LLQQ7N24YXBM7LL62R7ONMZ3G6WZAAYPB5OYKOMJRN63`, decimals 14, normalized to 7 (`price7 = raw * 10^7 / 10^14`). Max age 300 s. Future tolerance 30 s.
+   - Fallback: Chainlink Data Feeds testnet proxy `CBUF6IADAWPWIDWRTHJNINKXHG2UTIQ6TU2F2HRAXWAI7OT3KJPKK6O4`, XLM/USD `data_id` `017be2f55a000332000000000000000000000000000000000000000000000000`, read via `latest_round(data_id, 8)` (8 is the feed's minimum `decimals`; 7 returns contract error #51 `InvalidDecimals`) and divided by 10 to 7 decimals. Max age 21,600 s (6 h). Future tolerance 30 s.
+   - Rules: primary wins when fresh. If only the fallback is fresh, the aggregator returns its price with timestamp = current ledger time (the vault's 300 s check then passes; the aggregator itself enforces the 6 h source age). If both are fresh, they must agree within 500 bps (5%), else the aggregator returns `None` (fail closed). If neither is fresh, it returns `None` -> `stale_oracle`. The SDK future tolerance is 30 s; the vault keeps its own 60 s future check and 300 s max age.
+   - Measured testnet behavior: Reflector updates about every 5 minutes (timestamps at :00 of 5-minute marks). Chainlink testnet XLM/USD updates on 0.5% deviation or every 24 h; observed round 4844 at 1798524119 (~06:01:59 UTC), about 2 h 50 min after round 4843. So on testnet the Chainlink feed can be hours old and still inside the 6 h fallback bound.
+   - Unit tests: 19 oracle + 4 factory + 20 vault = 43 Rust tests pass (`cd contracts && cargo test --workspace`).
+2. **Deployments.** New factory `CBJS6WRKGVWAZIQFGF7VOIWLQMBMSNYSXZQKFQ7YGHDHQUR5SP2GFGPE` (deploy tx `447093e7b7ace563acee9ecff73968c5e6fcb90203b9a91b2b303ae80b9ba00d`, ledger 6500147). Oracle aggregator deploy tx `dfc349c1f5ac233a6b37dda8b656a2d7b8523a3995a7340e82e3b9784c26a61b`; wasm upload tx `50e4f2ceb9a241625327a698b9df3fc136d5b63022e60eb1b8b2ad82e0c35cc6`, wasm hash `33f753c9e18e9b5a40b1fa1590eebf51f1021a6995c0c8d84bb44b55fba1c942`. The factory pins the aggregator; the demo pool `CCY6DRXAKQULTNHQNNABG4A7Y6XQRK5KJM6OCY5YVCNIQIP5XLJZZPOF` and router are unchanged. `scripts/verify.ts` now checks 8 contracts (factory, oracle aggregator, Reflector, Chainlink proxy, router, XLM SAC, USDC SAC, demo pool) and `scripts/doctor.ts` adds an "oracle sources" check.
+3. **Fresh demo vault.** `CCPRLNVCSEPCJFBHB3DZD4INQZWBQJ7FLA5HAHFFLUCKYPU3JCTCWOP4` (owner `GAXGVJA4ERICWBE3IYX2WNQ2LYQGT3NI3O4LHEH2KUI63WZ7Y23GLIDI`): deposited 120 XLM + 50 testnet USDC; active DCA sell 5 XLM -> testnet USDC every 300 s, budget 80 XLM; active limit sell trigger 5 XLM -> testnet USDC at price7 >= 1255566. Tx hashes and ledgers are in `docs/evidence.md` (ledgers 6500271-6500275). Old vaults `CDGZLSRD…ZG2J`, `CD5LPA2J…QPK` and the drained/partial e2e vaults stay in the evidence log as history only.
+4. **Persistent SQLite on Railway.** Volumes `web-volume` (`40bbd41c-9b34-4a89-8d71-568516bd320d`) and `keeper-volume` (`01288ee4-faed-41ab-8688-c03fa7102542`) mount at `/data`; both services set `DATA_DIR=/data`, so waiting and failed rows survive redeploys. Each service keeps its own SQLite file (they do not share one database).
+5. **Soft cap raised.** Default `DEMO_MAX_ORDER_XLM` is 1000 XLM (was 20) in `apps/keeper/src/env.ts`, `apps/web/lib/server.ts`, `.env.example`; both Railway services set `DEMO_MAX_ORDER_XLM=1000`. The guard is still a soft keeper guard, not a contract limit.
+6. **e2e on the new factory.** `scripts/e2e.ts` uses the 200 bps slip cap for buy-direction demo orders (DCA buy and buy-the-dip) because the demo pool can sit near the oracle floor after buys, and a 30 USDC DCA budget so the order stays active if the local e2e keeper and the public Railway keeper race on the same vault. It does not weaken any contract check: every fill still passes the on-chain oracle floor and `min_out`. Full pass details and tx hashes are in `docs/evidence.md`.

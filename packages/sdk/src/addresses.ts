@@ -25,6 +25,12 @@ export const TESTNET_USDC_SAC = "CBIELTK6YBZJU5UP2WWQEUCYKLPU6AUNZ2BQ4WWFEIE3USC
 /** Reflector external feed on testnet, USD base, Asset::Other("XLM"), 14 decimals (spike S3). */
 export const REFLECTOR_EXTERNAL_FEED = "CCYOZJCOPG34LLQQ7N24YXBM7LL62R7ONMZ3G6WZAAYPB5OYKOMJRN63";
 
+/** Chainlink Data Feeds proxy on Stellar testnet (serves every feed by 32-byte data_id). */
+export const CHAINLINK_TESTNET_PROXY = "CBUF6IADAWPWIDWRTHJNINKXHG2UTIQ6TU2F2HRAXWAI7OT3KJPKK6O4";
+
+/** Chainlink XLM/USD data_id (32 bytes, hex). */
+export const CHAINLINK_XLM_USD_DATA_ID = "017be2f55a000332000000000000000000000000000000000000000000000000";
+
 /** Friendbot for testnet funding only. */
 export const FRIENDBOT_URL = "https://friendbot.stellar.org";
 

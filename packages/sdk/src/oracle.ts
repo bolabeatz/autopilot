@@ -6,7 +6,7 @@ import type { OraclePrice } from "./types.js";
 /** Max age for a trigger price and for the slippage floor, in seconds. */
 export const MAX_ORACLE_AGE_SECS = 300;
 /** Reject oracle timestamps more than this many seconds in the future. */
-export const TIME_FUTURE_TOLERANCE_SECS = 60;
+export const TIME_FUTURE_TOLERANCE_SECS = 30;
 
 /** ScVal for Reflector `Asset::Other("XLM")`. */
 export function xlmOracleAsset(): xdr.ScVal {
