@@ -231,7 +231,7 @@ export default function HomePage() {
               </p>
             </div>
             <a
-              href="/brag.mp4"
+              href="/demo.mp4"
               className="text-sm font-medium text-info underline decoration-info/30 underline-offset-2 hover:text-ink"
             >
               Open the .mp4 file
@@ -243,10 +243,10 @@ export default function HomePage() {
               controls
               preload="metadata"
               playsInline
-              poster="/brag.jpg"
+              poster="/demo.jpg"
               aria-label="Autopilot demo video (Stellar testnet)"
             >
-              <source src="/brag.mp4" type="video/mp4" />
+              <source src="/demo.mp4" type="video/mp4" />
               Your browser cannot play this video. Open the .mp4 file link above.
             </video>
           </div>

@@ -17,6 +17,13 @@ const nextConfig: NextConfig = {
     "/app": ["../../deployments/testnet.json"],
     "/app/**": ["../../deployments/testnet.json"],
   },
+  // Keep the old video URLs working after the rename to demo.mp4 and demo.jpg.
+  async rewrites() {
+    return [
+      { source: "/brag.mp4", destination: "/demo.mp4" },
+      { source: "/brag.jpg", destination: "/demo.jpg" },
+    ];
+  },
   // Workspace packages use ESM ".js" specifiers that point to ".ts" sources.
   webpack(config) {
     config.resolve = config.resolve ?? {};

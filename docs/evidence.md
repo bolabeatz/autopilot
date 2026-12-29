@@ -471,3 +471,10 @@ Notes (2026-12-29):
 - No app code changed and no testnet state changed.
 - Second cleanup pass (2026-12-29): rewrote `docs/testnet-liquidity.md` with the current USDC pool and oracle state first and kept the TUSDC measurements under a history heading; removed the hackathon competitor scan from `PRD.md`; added history notes to `docs/spikes.md` and `docs/deploy-vercel.md`; moved `docs/submission.md` out of the repo to a local ignored file (`.local-drafts/submission.md`); added `.agents/`, `.claude/`, `.cloud-attachments/`, `skills-lock.json` and `.local-drafts/` to `.gitignore`; removed the "add the URL to docs/submission.md" step from the Netlify and Vercel host guides.
 - Draft removal (2026-12-29): deleted the remaining drafts `docs/demo-script.md` and the local `.local-drafts/submission.md` after the submission text was handed over. README now links only the live video, the source file `apps/web/public/brag.mp4` and the poster. No app code changed and no testnet state changed.
+
+## 2026-12-29: Demo video rename (brag -> demo)
+
+Notes (2026-12-29):
+- Renamed `apps/web/public/brag.mp4` to `demo.mp4` (24,176,556 bytes) and `apps/web/public/brag.jpg` to `demo.jpg` (118,727 bytes). The landing page now uses `/demo.mp4` and `/demo.jpg`, and README links the new names.
+- Added rewrites in `apps/web/next.config.ts`: `/brag.mp4` -> `/demo.mp4` and `/brag.jpg` -> `/demo.jpg`. So the old URLs keep working after the next web redeploy. The live site still serves `/brag.mp4` from the current deployment until that redeploy.
+- Earlier mentions of `brag.mp4`, `brag.jpg` and `brag-output/` in this log, README history and the deploy guides stay as history. No testnet state changed.
