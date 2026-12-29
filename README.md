@@ -27,52 +27,50 @@ Keep `npm run demo` running. In a second terminal:
 
 ```bash
 cd autopilot
-npm run doctor              # expect: all 10 checks passed; exit 0
+npm run doctor              # expect: all 11 checks passed; exit 0
 ```
 
 Then open the live web app while `npm run demo` runs:
 
 - Landing page: http://localhost:3000
 - Dashboard: http://localhost:3000/app (connect a testnet wallet to create a vault and orders)
-- Read-only dashboard, no wallet: http://localhost:3000/app?vault=CDGZLSRD4Q5ARRT7GBSRFDEKCCYAY6K5V7L6JZGGOMJ3DIMLSWF4ZG2J
+- Read-only dashboard, no wallet: http://localhost:3000/app?vault=CCPRLNVCSEPCJFBHB3DZD4INQZWBQJ7FLA5HAHFFLUCKYPU3JCTCWOP4
 
-The same app is live on Railway (public host, no setup). The Railway project `autopilot` has two services from this repo at commit `2c0029d`:
+The same app is live on Railway (public host, no setup). The Railway project `autopilot` has two services from this repo at commit `07610ba` (2026-12-29), with a persistent volume at `/data` on each service:
 
 - Landing page: https://autopilot-stellar.up.railway.app
-- Read-only dashboard, no wallet: https://autopilot-stellar.up.railway.app/app?vault=CDGZLSRD4Q5ARRT7GBSRFDEKCCYAY6K5V7L6JZGGOMJ3DIMLSWF4ZG2J
-- Demo video (2:34, narration + music): https://autopilot-stellar.up.railway.app/brag.mp4 (direct .mp4 on the site; source file: https://github.com/bolabeatz/autopilot/blob/main/brag-output/brag.mp4)
+- Read-only dashboard, no wallet: https://autopilot-stellar.up.railway.app/app?vault=CCPRLNVCSEPCJFBHB3DZD4INQZWBQJ7FLA5HAHFFLUCKYPU3JCTCWOP4
+- Release status (2026-12-29): factory `CBJS6WRKGVWAZIQFGF7VOIWLQMBMSNYSXZQKFQ7YGHDHQUR5SP2GFGPE` pins oracle aggregator `CC6FHHC44B7YJWNWVJHJYZ7FNOK2WJMHS6BGB75IQBZ3TEKAJ34J4AIW` (Reflector primary + Chainlink XLM/USD fallback with a 6 h max age and a 5% agreement check); fresh demo vault `CCPRLNVCSEPCJFBHB3DZD4INQZWBQJ7FLA5HAHFFLUCKYPU3JCTCWOP4` holds 120 XLM + 50 testnet USDC with an active DCA sell (5 XLM -> testnet USDC every 300 s, budget 80 XLM) filled by the Railway keeper; SQLite lives on a persistent volume at `/data` (`DATA_DIR=/data`); `DEMO_MAX_ORDER_XLM` default is 1000 (was 20); full e2e pass in `docs/evidence.md`; `npm run verify` checks 320 tx hashes and 8 contracts.
+- Demo video (2:34, narration + music): https://autopilot-stellar.up.railway.app/brag.mp4 (direct .mp4 on the site; source file: https://github.com/bolabeatz/autopilot/blob/main/brag-output/brag.mp4; recorded 2026-12-28 on the previous demo vault `CDGZ…ZG2J`)
 - Poster: https://autopilot-stellar.up.railway.app/brag.jpg
 - Host guide: [`docs/deploy-railway.md`](docs/deploy-railway.md)
 
-The Netlify host is the earlier host. Netlify still blocks production deploys on account credits, so it serves an older build (history and backup only):
-
-- Landing page: https://autopilot-stellar.netlify.app
-- Read-only dashboard, no wallet: https://autopilot-stellar.netlify.app/app?vault=CDGZLSRD4Q5ARRT7GBSRFDEKCCYAY6K5V7L6JZGGOMJ3DIMLSWF4ZG2J
-- Note: on the main site the landing page's "Open the demo vault read-only" button still opens the older `CD5LPA2J…QPK` vault (`CD5LPA2JF3EG5AUVAU6FKKDP2TT4VAQLWT7X2NOJ7SNTEDUVYUPLNQPK`) until Netlify deploys work again. On the latest draft deploy (link below) the button opens `CDGZ…F4ZG2J`, which shows the two public keeper fills.
-- Demo video (2:34, narration + music): https://6b321f94e4d4ad24f689de48--autopilot-stellar.netlify.app/brag.mp4 (direct .mp4 on a Netlify draft deploy; the main site serves the same file at https://autopilot-stellar.netlify.app/brag.mp4 after Netlify credits are added and a production deploy succeeds). Source file: https://github.com/bolabeatz/autopilot/blob/main/brag-output/brag.mp4
+The Netlify host and the older vaults (`CDGZLSRD…ZG2J`, `CD5LPA2J…QPK`) and the earlier factory `CA6MFB…SFG` are history and backup only. Netlify still blocks production deploys on account credits, so its main site serves an older build (history details in [`docs/deploy-netlify.md`](docs/deploy-netlify.md)). The current demo vault is the fresh one on Railway above.
 
 On Railway the `web` service runs the Next.js app and the `keeper` service runs `npm run keeper` every 15 s. The keeper calls `discoverVaults` from the factory before each tick, so a fresh cache on a new host finds the vaults (fix `2c0029d`). The demo faucet and "Run keeper now" are off there. The Netlify host used a scheduled function every minute (`netlify/functions/keeper-tick.mts`); that function stays in the repo and on the old Netlify build. Locally, `npm run demo` or `npm run keeper` runs the keeper loop every 15 s.
 
-The Netlify site is linked to this GitHub repo (`bolabeatz/autopilot`, branch `main`): a push to `main` starts a build and deploy, and the site is public (no Netlify login). On 2026-12-28, Netlify skipped every deploy after `4b73d65` (`7e5b82d`, `b152332`, `aa95d68`, `56a4249`) with "Skipped due to account credit usage exceeded", so the deploy ID did not change and the Netlify main site still runs app code `8982d89`. On 2026-12-28 the Netlify API also rejected new production deploys with `403 Account credit usage exceeded - new deploys are blocked until credits are added`; draft deploys still work, so draft deploy `6b321bb3fb7c23597b5ba2c5` hosts the updated landing page with the demo video player and the file `/brag.mp4`. A later draft deploy `6b321f94e4d4ad24f689de48` (URL https://6b321f94e4d4ad24f689de48--autopilot-stellar.netlify.app) adds the cold-start fill rebuild fix `7e5b82d`, the `CDGZ…` landing button and clearer dashboard warnings for a stale oracle and for a pool price more than 5% away from the oracle. On that draft, `/api/state?vault=CD5LPA2J…QPK` returns the 4 older fills as attempts, and `/app?vault=CDGZ…ZG2J` shows "Pool price is 0.8% below the oracle price" (snapshot at check time). The main domain stays on `8982d89` until Netlify credits are added and a production deploy succeeds. On 2026-12-27 the quote asset moved to the official Circle testnet USDC asset (`USDC`, issuer `GBBD47…FLA5`, SAC `CBIELTK6…DAMA`; no real value). The factory was redeployed as `CA6MFBPDNSALJR6GTBTSVBIE6TY2FPXFEWWYSFB2DMTS7HW6JOK5CSFG` (deploy tx `4c4bca721e58b4da3681d36b56450970819286dc7c337ee0bf8e218cf7a7463d`, ledger 6472707) with a vault wasm that accepts swap chains of up to 4 hops (the testnet USDC router routes use up to 4). The end-to-end test passed twice in a row on this factory; the e2e vault `CD5LPA2JF3EG5AUVAU6FKKDP2TT4VAQLWT7X2NOJ7SNTEDUVYUPLNQPK` is from the second pass. The read-only demo vault in the links above is `CDGZLSRD4Q5ARRT7GBSRFDEKCCYAY6K5V7L6JZGGOMJ3DIMLSWF4ZG2J` from the 2026-12-28 live-site walkthrough; it shows its two public keeper fills as keeper attempts with tx links. On the current factory the scheduled public keeper filled both runs of recurring sell order #1 on that vault (5 XLM -> testnet USDC each): tx `3ec4abde91504b237df5e56b6e3f850e6ca73aaf5af78e01690926a22be319dc` (ledger 6482922) and tx `26cb863c502b93bb71e0698c8c32effaf645c7e8ce7acb9cfbb3e9945a0cb47f` (ledger 6482934). On the earlier factory `CCE3ZFK…D5R` (retired TUSDC test token), the scheduled public keeper filled limit sell trigger #3 on vault `CDVLETVBAKKIH2OJVFR7N73DMLM27GBQYDKRKAFPOZW7KOZDFSMQ44S7` at 15:16 UTC (tx `5afeffccbaf209cf666cf136c75e76388880ca4a84dade636dc149edcd6efc82`, ledger 6472183). Those earlier fills stay in `docs/evidence.md` as history.
+The Netlify site is linked to this GitHub repo (`bolabeatz/autopilot`, branch `main`): a push to `main` starts a build and deploy, and the site is public (no Netlify login). On 2026-12-28, Netlify skipped every deploy after `4b73d65` (`7e5b82d`, `b152332`, `aa95d68`, `56a4249`) with "Skipped due to account credit usage exceeded", so the deploy ID did not change and the Netlify main site still runs app code `8982d89`. On 2026-12-28 the Netlify API also rejected new production deploys with `403 Account credit usage exceeded - new deploys are blocked until credits are added`; draft deploys still work, so draft deploy `6b321bb3fb7c23597b5ba2c5` hosts the updated landing page with the demo video player and the file `/brag.mp4`. A later draft deploy `6b321f94e4d4ad24f689de48` (URL https://6b321f94e4d4ad24f689de48--autopilot-stellar.netlify.app) adds the cold-start fill rebuild fix `7e5b82d`, the `CDGZ…` landing button and clearer dashboard warnings for a stale oracle and for a pool price more than 5% away from the oracle. On that draft, `/api/state?vault=CD5LPA2J…QPK` returns the 4 older fills as attempts, and `/app?vault=CDGZ…ZG2J` shows "Pool price is 0.8% below the oracle price" (snapshot at check time). The main domain stays on `8982d89` until Netlify credits are added and a production deploy succeeds. On 2026-12-27 the quote asset moved to the official Circle testnet USDC asset (`USDC`, issuer `GBBD47…FLA5`, SAC `CBIELTK6…DAMA`; no real value). The factory was redeployed as `CA6MFBPDNSALJR6GTBTSVBIE6TY2FPXFEWWYSFB2DMTS7HW6JOK5CSFG` (deploy tx `4c4bca721e58b4da3681d36b56450970819286dc7c337ee0bf8e218cf7a7463d`, ledger 6472707) with a vault wasm that accepts swap chains of up to 4 hops (the testnet USDC router routes use up to 4). The end-to-end test passed twice in a row on this factory; the e2e vault `CD5LPA2JF3EG5AUVAU6FKKDP2TT4VAQLWT7X2NOJ7SNTEDUVYUPLNQPK` is from the second pass. History: the 2026-12-28 demo vault `CDGZLSRD4Q5ARRT7GBSRFDEKCCYAY6K5V7L6JZGGOMJ3DIMLSWF4ZG2J` (old factory `CA6MFB…SFG`, before the oracle aggregator) showed its two public keeper fills as attempts; its balances are 0 after the owner withdrew. On the current factory the scheduled public keeper filled both runs of recurring sell order #1 on that vault (5 XLM -> testnet USDC each): tx `3ec4abde91504b237df5e56b6e3f850e6ca73aaf5af78e01690926a22be319dc` (ledger 6482922) and tx `26cb863c502b93bb71e0698c8c32effaf645c7e8ce7acb9cfbb3e9945a0cb47f` (ledger 6482934). On the earlier factory `CCE3ZFK…D5R` (retired TUSDC test token), the scheduled public keeper filled limit sell trigger #3 on vault `CDVLETVBAKKIH2OJVFR7N73DMLM27GBQYDKRKAFPOZW7KOZDFSMQ44S7` at 15:16 UTC (tx `5afeffccbaf209cf666cf136c75e76388880ca4a84dade636dc149edcd6efc82`, ledger 6472183). Those earlier fills stay in `docs/evidence.md` as history.
 
-`doctor` needs the funded keeper key that `npm run demo` writes to `.env`. With the empty keys from `.env.example`, `doctor` fails four checks: factory deployed, factory config, oracle feed, and keeper funded. If the Reflector feed is older than 300 s, wait for the next update and run `npm run doctor` again.
+`doctor` needs the funded keeper key that `npm run demo` writes to `.env`. With the empty keys from `.env.example`, `doctor` fails four checks: factory deployed, factory config, oracle feed, and keeper funded. If no oracle source is fresh (Reflector older than 300 s and the Chainlink fallback older than 6 h, or the two fresh sources differ by more than 5%), wait for the next update and run `npm run doctor` again.
 
 Exact evidence links:
 
 - Full append-only proof log: [`docs/evidence.md`](https://github.com/bolabeatz/autopilot/blob/main/docs/evidence.md)
-- Current factory deploy tx: [`4c4bca72…463d`](https://stellar.expert/explorer/testnet/tx/4c4bca721e58b4da3681d36b56450970819286dc7c337ee0bf8e218cf7a7463d)
-- Current factory contract: [`CA6MFB…SFG`](https://stellar.expert/explorer/testnet/contract/CA6MFBPDNSALJR6GTBTSVBIE6TY2FPXFEWWYSFB2DMTS7HW6JOK5CSFG)
-- Keeper DCA fill (10 testnet USDC -> XLM): [`f12f68f4…3d51`](https://stellar.expert/explorer/testnet/tx/f12f68f407dacf632dfad5f678d45cb0dfbf2b2e29c0ba77dda9450767373d51)
-- Keeper buy-the-dip fill: [`67c54870…3c82`](https://stellar.expert/explorer/testnet/tx/67c548705329959b76c790b5a0ff89d8bceb0539a1d6e518f55fb93afa123c82)
-- Keeper limit sell fill (5 XLM -> testnet USDC): [`6ae82fb8…271b`](https://stellar.expert/explorer/testnet/tx/6ae82fb8cbf8260540937c640c37ad02411c44b97a50302555dfc5190d43271b)
-- Keeper stop-loss fill (5 XLM -> testnet USDC): [`37430871…3ddc`](https://stellar.expert/explorer/testnet/tx/37430871b59123f2f123ec1a19620eb40136260fd5343c1d4452ba3c78c73ddc)
+- Current factory deploy tx: [`447093e7…a00d`](https://stellar.expert/explorer/testnet/tx/447093e7b7ace563acee9ecff73968c5e6fcb90203b9a91b2b303ae80b9ba00d)
+- Current factory contract: [`CBJS6WRK…GFGPE`](https://stellar.expert/explorer/testnet/contract/CBJS6WRKGVWAZIQFGF7VOIWLQMBMSNYSXZQKFQ7YGHDHQUR5SP2GFGPE)
+- Oracle aggregator deploy tx: [`dfc349c1…a61b`](https://stellar.expert/explorer/testnet/tx/dfc349c1f5ac233a6b37dda8b656a2d7b8523a3995a7340e82e3b9784c26a61b)
+- Oracle aggregator contract: [`CC6FHH…AIW`](https://stellar.expert/explorer/testnet/contract/CC6FHHC44B7YJWNWVJHJYZ7FNOK2WJMHS6BGB75IQBZ3TEKAJ34J4AIW)
+- Keeper DCA fill (10 testnet USDC -> XLM, 2026-12-29): [`689a290c…c6a`](https://stellar.expert/explorer/testnet/tx/689a290cf24fca95d2401713cd76960daa5d434838999c0aa4392967043ffc6a)
+- Keeper buy-the-dip fill: [`9766cc6b…a18`](https://stellar.expert/explorer/testnet/tx/9766cc6babf7c93f4acd1838daf6cfe025126b675cf0c311373adb29bbfa6a18)
+- Keeper limit sell fill (5 XLM -> testnet USDC): [`468da8ec…9f6`](https://stellar.expert/explorer/testnet/tx/468da8ecf900ab9a8c7b9f30de62fcdd6a564f52888e4b1b3191c4de2edf69f6)
+- Keeper stop-loss fill (5 XLM -> testnet USDC): [`2cbee4e0…14f`](https://stellar.expert/explorer/testnet/tx/2cbee4e0563213429bcf7b444ee817f8d833d1233e618402fb6d7feaa770814f)
+- Railway public keeper fill on the fresh demo vault (5 XLM -> testnet USDC): [`965574b8…492`](https://stellar.expert/explorer/testnet/tx/965574b80383ec5b69a0215dbd80689faedf208133e711dc9f250a4b69937492)
 - Sample rows and details: [§4 Evidence](#4-evidence-real-testnet-transactions)
 - Measured testnet liquidity and demo pool settings: [`docs/testnet-liquidity.md`](docs/testnet-liquidity.md)
 - Demo video (2:34, narration + music): [`brag.mp4`](https://autopilot-stellar.up.railway.app/brag.mp4) (Railway site; backup: Netlify draft `6b321f94e4d4ad24f689de48`) — source file: [`brag-output/brag.mp4`](https://github.com/bolabeatz/autopilot/blob/main/brag-output/brag.mp4) — poster: [`brag-output/brag.jpg`](https://github.com/bolabeatz/autopilot/blob/main/brag-output/brag.jpg); plan: [`brag-output/brag-plan.md`](brag-output/brag-plan.md); share text: [`brag-output/share-copy.txt`](https://github.com/bolabeatz/autopilot/blob/main/brag-output/share-copy.txt); recording script: [`docs/demo-script.md`](docs/demo-script.md)
 - Submission draft (DoraHacks text): [`docs/submission.md`](docs/submission.md)
 - Public host guide (Railway, main host): [`docs/deploy-railway.md`](docs/deploy-railway.md)
 - Public host guide (Netlify, earlier host): [`docs/deploy-netlify.md`](docs/deploy-netlify.md)
-- Public host guide (Vercel): [`docs/deploy-vercel.md`](docs/deploy-vercel.md)
 - Day-1 spike results (Aquarius router, Reflector, TTL): [`docs/spikes.md`](docs/spikes.md)
 
 Check every proof with one command: `npm run verify`. It reads every tx hash in this README and `docs/evidence.md`, plus the contract addresses in `deployments/testnet.json`, and checks each one on testnet. It exits 1 on any failed or missing proof.
@@ -84,8 +82,8 @@ Check every proof with one command: `npm run verify`. It reads every tx hash in 
 | Order type | What it does |
 |---|---|
 | **Recurring buy / sell (DCA)** | Spend or sell a fixed amount on a fixed interval. Total budget limits the order. The first run is one interval after creation. |
-| **Limit sell (take-profit)** | Sell XLM when the Reflector oracle price is at or above the target. One-shot, with optional expiry. |
-| **Stop-loss** | Sell XLM when the Reflector oracle price is at or below the target. One-shot, with optional expiry. |
+| **Limit sell (take-profit)** | Sell XLM when the oracle price is at or above the target. One-shot, with optional expiry. |
+| **Stop-loss** | Sell XLM when the oracle price is at or below the target. One-shot, with optional expiry. |
 | **Buy-the-dip (limit buy)** | Spend testnet USDC to buy XLM when the oracle price is at or below the target. One-shot, with optional expiry. |
 
 **Who it is for:** XLM holders, testnet USDC earners, and small treasuries that want to accumulate or take profit without watching charts or handing keys to a bot.
@@ -101,17 +99,17 @@ wallet ──signs──> vault contract (per user) ──calls──> Aquarius 
                         │
                         ├── checks rules: due time, trigger, oracle freshness,
                         │   slippage floor, balance, received >= min_out
-                        └── reads ──> Reflector price feed (XLM/USD, 7 decimals)
+                        └── reads ──> oracle aggregator (Reflector primary, Chainlink fallback; XLM/USD, 7 decimals)
 
 keeper (open, untrusted) ──execute(fee_to, order_id, min_out, swap_chain_xdr)──> vault
 web app (Next.js) ── reads chain + SQLite cache, builds txs, wallet signs
 ```
 
 - **Chain enforces the rule.** The vault checks every rule at execution time. Any failed check reverts the whole transaction: no partial fill, no partial state. `execute` sets a re-entrancy lock, updates the order before it calls the router, and validates the full swap chain (1–4 hops, token continuity, starts at the order's input token and ends at its output token). A new order cannot raise the factory's slippage cap.
-- **Pinned factory.** The factory constructor pins the vault wasm hash, the testnet USDC SAC, Aquarius router and Reflector oracle. `create_vault(owner, max_slippage_bps, max_oracle_age_secs)` takes only those three values, so a vault cannot pick another oracle or asset. Limits: slippage 0–200 bps, oracle age 1–300 s.
+- **Pinned factory.** The factory constructor pins the vault wasm hash, the testnet USDC SAC, Aquarius router and the oracle aggregator (`autopilot-oracle`). `create_vault(owner, max_slippage_bps, max_oracle_age_secs)` takes only those three values, so a vault cannot pick another oracle or asset. Limits: slippage 0–200 bps, oracle age 1–300 s.
 - **Open keeper.** `execute` has no auth. A caller can only pass `fee_to`, `order_id`, `min_out` and the opaque swap chain. The vault fixes the router, the pair, the recipient (the owner) and the amounts in config and order state.
-- **Slippage guard.** The vault computes an oracle floor: expected output at the Reflector price minus the order's max slippage (default 1%, hard cap 2%). It rejects `min_out` below the floor, then measures the real `token_out` balance increase of the vault and rejects a result below `min_out`.
-- **One pair, one venue, one oracle.** XLM + testnet USDC on the Aquarius testnet router; Reflector SEP-40 external feed for the price (testnet USDC is treated as pegged to 1 USD). No SDEX on testnet.
+- **Slippage guard.** The vault computes an oracle floor: expected output at the oracle price minus the order's max slippage (default 1%, hard cap 2%). It rejects `min_out` below the floor, then measures the real `token_out` balance increase of the vault and rejects a result below `min_out`.
+- **One pair, one venue, one oracle contract.** XLM + testnet USDC on the Aquarius testnet router; one oracle contract (`autopilot-oracle`, `contracts/oracle`) reads the Reflector SEP-40 external feed first (max age 300 s, normalized from 14 to 7 decimals) and the Chainlink Data Feeds testnet XLM/USD proxy (`CBUF6…K6O4`, `data_id` `017be2f5…0000`, read at 8 decimals and truncated to 7) when Reflector is stale (max age 6 h). When both are fresh they must agree within 5% (500 bps), else the aggregator returns no price and orders wait (`stale_oracle`). Testnet USDC is treated as pegged to 1 USD. No SDEX on testnet.
 - **Keeper fee (bounty).** The factory pins a 25 bps (0.25%) share, capped at 100 bps. On `execute`, the vault takes the fee from `token_out` and sends it to the `fee_to` address the caller names, so any keeper can claim it. The owner must still receive at least the oracle floor after the fee, else the transaction reverts. A keeper needs a trustline for the quote asset to receive fees paid in testnet USDC; `npm run demo` and `npm run e2e` add it.
 - **History from chain events.** Each keeper tick and each dashboard load reads `order_executed` events for the vault and adds any missing fill to the attempts table. A cold start or a lost SQLite file does not erase fills; waiting and failed rows stay local.
 - **SQLite is a cache only.** `data/autopilot.db` holds vaults, orders, attempts and prices for fast UI reads. Deleting it does not lose funds or chain state; read-only `/app?vault=<C...>` still works and the keeper rebuilds orders from the chain.
@@ -126,14 +124,17 @@ From `deployments/testnet.json` (public addresses only, no secrets):
 
 | Item | Address |
 |---|---|
-| Factory (current, USDC quote) | `CA6MFBPDNSALJR6GTBTSVBIE6TY2FPXFEWWYSFB2DMTS7HW6JOK5CSFG` |
+| Oracle aggregator (`autopilot-oracle`, pinned by the factory) | `CC6FHHC44B7YJWNWVJHJYZ7FNOK2WJMHS6BGB75IQBZ3TEKAJ34J4AIW` |
+| Factory (current, USDC quote, pins the oracle aggregator) | `CBJS6WRKGVWAZIQFGF7VOIWLQMBMSNYSXZQKFQ7YGHDHQUR5SP2GFGPE` |
 | Aquarius router | `CBCFTQSPDBAIZ6R6PJQKSQWKNKWH2QIV3I4J72SHWBIK3ADRRAM5A6GD` |
-| Reflector external feed | `CCYOZJCOPG34LLQQ7N24YXBM7LL62R7ONMZ3G6WZAAYPB5OYKOMJRN63` |
+| Reflector external feed (primary, 14 decimals) | `CCYOZJCOPG34LLQQ7N24YXBM7LL62R7ONMZ3G6WZAAYPB5OYKOMJRN63` |
+| Chainlink XLM/USD testnet proxy (fallback, 8 decimals) | `CBUF6IADAWPWIDWRTHJNINKXHG2UTIQ6TU2F2HRAXWAI7OT3KJPKK6O4` (`data_id` `017be2f55a000332000000000000000000000000000000000000000000000000`) |
 | XLM (native SAC) | `CDLZFC3SYJYDZT7K67VZ75HPJVIEUVNIXF47ZG2FB2RMQQVU2HHGCYSC` |
 | USDC (official Circle testnet asset) SAC | `CBIELTK6YBZJU5UP2WWQEUCYKLPU6AUNZ2BQ4WWFEIE3USCIHMXQDAMA` |
 | USDC issuer (testnet only, no real value) | `GBBD47IF6LWK7P7MDEVSCWR7DPUWV3NY3DTQEVFL4NAT4AQH3ZLLFLA5` |
 | Demo pool (concentrated XLM/USDC, 0.10% fee) | `CCY6DRXAKQULTNHQNNABG4A7Y6XQRK5KJM6OCY5YVCNIQIP5XLJZZPOF` |
-| Deployed at ledger | `6472707` (factory deploy tx ledger; earlier factories `CBGZQSA…35UQ` and `CCE3ZFK…D5R` were for the retired TUSDC test token; see `docs/evidence.md`) |
+| Fresh demo vault (read-only demo, owner `GAXGVJ…GLIDI`) | `CCPRLNVCSEPCJFBHB3DZD4INQZWBQJ7FLA5HAHFFLUCKYPU3JCTCWOP4` |
+| Deployed at ledger | `6500147` (factory deploy tx ledger; oracle aggregator deploy ledger `6500146`; earlier factory `CA6MFB…SFG` and TUSDC factories `CBGZQSA…35UQ`, `CCE3ZFK…D5R` are history; see `docs/evidence.md`) |
 
 Explorer links: `https://stellar.expert/explorer/testnet/contract/<address>` and `.../tx/<hash>`.
 
@@ -141,21 +142,22 @@ Explorer links: `https://stellar.expert/explorer/testnet/contract/<address>` and
 
 ## 4. Evidence (real testnet transactions)
 
-Full append-only log with ledger numbers: [`docs/evidence.md`](docs/evidence.md). Sample rows from the second end-to-end pass on 2026-12-27 on the current factory (vault `CD5LPA2JF3EG5AUVAU6FKKDP2TT4VAQLWT7X2NOJ7SNTEDUVYUPLNQPK`):
+Full append-only log with ledger numbers: [`docs/evidence.md`](docs/evidence.md). Sample rows from the full end-to-end pass on 2026-12-29 on the current factory (vault `CD7CY6XZIYEVWN5MNAFRXI3AK76WA47AL73373FGN7GHIHY4GACRXK73`):
 
 | What it proves | Tx hash |
 |---|---|
-| Factory created a vault | `7e199ec73f8f9670618d39156ba9067311eb6d1dee16862f2bf9b60680f54996` |
-| Keeper filled DCA order #1 (10 testnet USDC -> XLM), no manual execute call | `f12f68f407dacf632dfad5f678d45cb0dfbf2b2e29c0ba77dda9450767373d51` |
-| Keeper filled buy-the-dip trigger #2 (testnet USDC -> XLM) | `67c548705329959b76c790b5a0ff89d8bceb0539a1d6e518f55fb93afa123c82` |
-| Keeper filled limit sell trigger #3 (5 XLM -> testnet USDC) and paid the 25 bps keeper fee | `6ae82fb8cbf8260540937c640c37ad02411c44b97a50302555dfc5190d43271b` |
-| Keeper filled stop-loss trigger #4 (5 XLM -> testnet USDC) | `37430871b59123f2f123ec1a19620eb40136260fd5343c1d4452ba3c78c73ddc` |
-| Owner withdrew testnet USDC | `1e99b1ace9b1b5d8dec124c47661052c85da19b2b34083749860c2cec7f1eaac` |
-| Owner withdrew XLM | `480e7702f81d92c287a9b6cbe012b075e4c99b3686954929333e075e6991ea97` |
+| Factory created a vault | `d49759143771581cad350cdd15f2e21d50c55e5cd533c9adb712d813b780ff3d` |
+| Keeper filled DCA order #1 (10 testnet USDC -> XLM), no manual execute call | `689a290cf24fca95d2401713cd76960daa5d434838999c0aa4392967043ffc6a` |
+| Keeper filled buy-the-dip trigger #2 (testnet USDC -> XLM) | `9766cc6babf7c93f4acd1838daf6cfe025126b675cf0c311373adb29bbfa6a18` |
+| Keeper filled limit sell trigger #3 (5 XLM -> testnet USDC) and paid the 25 bps keeper fee | `468da8ecf900ab9a8c7b9f30de62fcdd6a564f52888e4b1b3191c4de2edf69f6` |
+| Keeper filled stop-loss trigger #4 (5 XLM -> testnet USDC) | `2cbee4e0563213429bcf7b444ee817f8d833d1233e618402fb6d7feaa770814f` |
+| Owner withdrew testnet USDC | `78483eb81f58aee65914d6b7f32b17f010c2c27dff8b715a45b7548d9585c3d2` |
+| Owner withdrew XLM | `4ad477b33ccd73bf7545246ec6cdb631032ae1d3135ce0aff34a475adde49f7d` |
+| Railway public keeper filled demo DCA order #1 on the fresh demo vault (`CCPRLNVC…OP4`, 5 XLM -> testnet USDC) | `965574b80383ec5b69a0215dbd80689faedf208133e711dc9f250a4b69937492` |
 
 Demo pool setup transactions (concentrated pool creation, USDC purchase and seed deposit) are recorded in `docs/evidence.md` (ledgers 6472814, 6472825, 6472827). Only tx hashes that were actually observed are listed. `npm run e2e` adds one row per step each time it passes.
 
-Public keeper fills on the current USDC factory (2026-12-28, Netlify scheduled keeper, vault `CDGZLSRD4Q5ARRT7GBSRFDEKCCYAY6K5V7L6JZGGOMJ3DIMLSWF4ZG2J`, both runs of recurring sell order #1, 5 XLM -> testnet USDC each): `3ec4abde91504b237df5e56b6e3f850e6ca73aaf5af78e01690926a22be319dc` (ledger 6482922) and `26cb863c502b93bb71e0698c8c32effaf645c7e8ce7acb9cfbb3e9945a0cb47f` (ledger 6482934). On 2026-12-28 the keeper account `GAEHJTD72ELYGBK4UWPZPGWZYBSKFURCEKGBU32G2QWDSVYYYDNCS4FW` holds 0.0388187 testnet USDC (388,187 raw) in fees: 290,158 raw from the USDC e2e fills plus 98,029 raw (49,015 + 49,014) from these two public fills. Testnet USDC has no real value.
+Oracle aggregator and fresh demo vault rows (2026-12-29, ledgers 6500145-6500147, 6500271-6500275, 6500335, 6500406) are in the new section at the end of `docs/evidence.md`: wasm upload, aggregator deploy, factory deploy, demo vault creation, 120 XLM + 50 testnet USDC deposits, the demo DCA order and limit-sell trigger, the Railway keeper fill `965574b8…492` (ledger 6500335), and the demo-pool swap `cb05ca87…5c0` (ledger 6500406). In the same pass, e2e observed the Chainlink fallback at 06:20:32 UTC (oracle price7 `1114306` while Reflector was stale). Earlier fills on vaults `CDGZLSRD…ZG2J`, `CD5LPA2J…QPK`, `CB24SKGN…YER5` and the TUSDC factory stay in `docs/evidence.md` as history; on 2026-12-28 the keeper account `GAEHJTD72ELYGBK4UWPZPGWZYBSKFURCEKGBU32G2QWDSVYYYDNCS4FW` held 0.0388187 testnet USDC (388,187 raw) in fees from the earlier fills. Testnet USDC has no real value.
 
 ---
 
@@ -175,7 +177,7 @@ npm run doctor              # health checks; exit 1 on failure
 
 `npm run demo` prints the URL, starts the Next.js app and the keeper loop together, and stops both on Ctrl+C. If `KEEPER_SECRET` is missing, the demo script (testnet only) generates a key, saves it in `.env`, and funds it with Friendbot.
 
-Run `npm run demo` before `npm run doctor` on a fresh clone. `doctor` needs a funded account to simulate from: `KEEPER_SECRET` or `DEPLOY_SECRET` must be set in `.env`. With the empty keys from `.env.example`, `doctor` fails four checks: factory deployed, factory config, oracle feed, and keeper funded. After `npm run demo` has created and funded `KEEPER_SECRET`, `doctor` passes with 10 checks. The oracle check can also fail for a short time when the Reflector feed is older than 300 s; rerun `npm run doctor` after the next feed update.
+Run `npm run demo` before `npm run doctor` on a fresh clone. `doctor` needs a funded account to simulate from: `KEEPER_SECRET` or `DEPLOY_SECRET` must be set in `.env`. With the empty keys from `.env.example`, `doctor` fails four checks: factory deployed, factory config, oracle feed, and keeper funded. After `npm run demo` has created and funded `KEEPER_SECRET`, `doctor` passes with 11 checks. The oracle check can also fail for a short time when Reflector is stale and the Chainlink fallback is also older than 6 h, or when the two fresh sources differ by more than 5%; rerun `npm run doctor` after the next feed update.
 
 Only after a testnet reset (needs `DEPLOY_SECRET` and `ADMIN_SECRET` in `.env`):
 
@@ -209,7 +211,7 @@ Env vars (names only; secrets live in `.env` which is gitignored — never commi
 | `KEEPER_SECRET` | keeper, web tick | **yes** |
 | `ADMIN_SECRET` | seed, web demo faucet reserve (sends testnet USDC, testnet only) | **yes** |
 | `KEEPER_INTERVAL_MS` (default 15000), `KEEPER_DRY_RUN` (0/1) | keeper | no |
-| `DEMO_MAX_ORDER_XLM` (default 20) | keeper, web | no |
+| `DEMO_MAX_ORDER_XLM` (default 1000; was 20) | keeper, web | no |
 | `DATA_DIR` (default `./data`) | keeper, web | no |
 | `DEMO_TICK_TOKEN` | web faucet and keeper tick (`npm run demo` generates it when empty) | **yes (demo only)** |
 | `DEMO_ENDPOINTS` (0/1; empty = on locally, off on Vercel and Netlify) | web demo endpoints: `/api/faucet`, `/api/keeper/tick`, `/api/demo-token` | no |
@@ -238,12 +240,12 @@ The official testnet USDC asset lives in shared Aquarius pools that trade far fr
 
 Our responses (details in [`docs/testnet-liquidity.md`](docs/testnet-liquidity.md)):
 
-- **Triggers read Reflector, not pool prices.** Targets are near the live testnet price. The pool only executes.
+- **Triggers read the oracle, not pool prices.** Targets are near the live testnet price. The oracle aggregator reads Reflector first and falls back to Chainlink when Reflector is stale. The pool only executes.
 - **Price-aligned demo pool.** Our demo pool is a concentrated XLM/USDC pool on the Aquarius router (0.10% fee, full range), created and seeded by `npm run seed` with 3,000 testnet USDC + 27,450 XLM at about 9.15 XLM per USDC (about 0.1093 USDC per XLM, near the oracle), funded by buying USDC with XLM on Aquarius. XLM buys route to this pool, so they clear the oracle floor with a small price-impact buffer. XLM sells route to the deep shared pool at about 0.38 USDC per XLM, far above the floor. `npm run seed` is idempotent: it checks the pool reserves are at least 80% of the seed and tops up the faucet reserve to 1,000 testnet USDC. Buys move the pool price up; on 2026-12-28 buys pushed the pool to about 0.1143 USDC per XLM (above the oracle, about 0.1118; snapshot at recording time, 2026-12-28), and the 10 USDC -> XLM quote fell below the oracle floor. A 605.8803198 XLM -> USDC swap through the demo pool (tx `719fc84b9e902b0574e57c2aea60a9bd5f6a329ce1ab70bee8f1df321cec2daf`, ledger 6483243) restored it to 3,000.1870692 testnet USDC + 27,449.4001889 XLM at 0.1092988 USDC per XLM (pool mid price on 2026-12-28; oracle about 0.1118–0.1119, a snapshot at recording time on 2026-12-28; the live oracle moves). `npm run seed` tops up reserves but does not move the price; a swap through the pool does.
 - **Pool price can differ from oracle price in the UI.** The dashboard shows the XLM/USDC pool mid price next to the oracle price; on testnet USDC they can differ by a lot. The vault only enforces the oracle floor as a minimum: a fill must pay at least the floor, so a sell can receive more than the oracle and a buy waits if its route pays less.
-- **Small demo orders: 5–20 XLM.** Over 2% slippage is impossible to accept: the vault caps max slippage at 200 bps.
+- **Soft demo guard: `DEMO_MAX_ORDER_XLM` default 1000 XLM (was 20; raised 2026-12-29).** Over 2% slippage is impossible to accept: the vault caps max slippage at 200 bps.
 - **Quote worse than the oracle floor = waiting, not a fill.** A mispriced route cannot execute an order.
-- **Stale oracle or no route = waiting.** No funds move; the keeper records a waiting row and retries with 60 s backoff. The Reflector testnet feed is also briefly stale between its roughly 5-minute updates.
+- **Stale oracle or no route = waiting.** No funds move; the keeper records a waiting row and retries with 60 s backoff. The Reflector testnet feed is briefly stale between its roughly 5-minute updates; the oracle aggregator then uses the Chainlink XLM/USD feed (max age 6 h) and fails closed when both are stale or differ by more than 5%.
 - **Reset safety.** `npm run deploy` + `npm run seed` rebuild everything after a testnet reset; `npm run seed` recreates the concentrated pool or tops it up; `npm run doctor` proves health. `move-price.ts` was for the retired standard TUSDC pool and does not move the concentrated pool (the router returns the existing concentrated pool for a fee tier, and its price is set by the position liquidity).
 
 ---
@@ -251,9 +253,10 @@ Our responses (details in [`docs/testnet-liquidity.md`](docs/testnet-liquidity.m
 ## 7. What is real, what is test-only, what is not built
 
 **Real on testnet (verified with tx hashes in `docs/evidence.md`):**
-- Vault + factory contracts with unit tests (20 vault + 4 factory cases: auth, validation, timing, triggers, stale/future oracle, slippage floor, vault slippage cap, keeper fee paid and floor after fee, swap-chain validation up to 4 hops, re-entrancy lock, router-short revert, pause, cancel, double-execute, insufficient balance, buy-the-dip math, factory pinned config and limits).
+- Vault + factory + oracle aggregator contracts with unit tests (20 vault + 4 factory + 19 oracle cases = 43 Rust tests: auth, validation, timing, triggers, stale/future oracle, slippage floor, vault slippage cap, keeper fee paid and floor after fee, swap-chain validation up to 4 hops, re-entrancy lock, router-short revert, pause, cancel, double-execute, insufficient balance, buy-the-dip math, factory pinned config and limits, oracle primary/fallback freshness, 5% agreement and fail-closed cases).
 - Keeper loop with SQLite cache: executes due DCA and triggered orders without manual calls, waits on stale oracle/off-market quote, backs off, never logs secrets. Keeper vault discovery reads the factory `next_salt` and derives each vault address from its salt. Filled attempts are also rebuilt from `order_executed` chain events on each tick and dashboard load.
-- SDK (typed contract calls, Aquarius quote client, Reflector read/normalize, floor math, keeper fee math, event decode) with vitest tests (82 TypeScript tests with keeper and web helpers).
+- Oracle aggregator crate (`contracts/oracle`): 19 Rust tests cover primary freshness, fallback path, future timestamps, 5% agreement, stale/fail-closed cases and price normalization.
+- SDK (typed contract calls, Aquarius quote client, oracle read/normalize with Chainlink fallback constants, floor math, keeper fee math, event decode) with vitest tests (85 TypeScript tests with keeper and web helpers).
 - Web app with wallet connect, vault creation, deposit/withdraw, order creation/cancel, pause, attempts table, read-only mode.
 - Scripts: deploy, seed, doctor, e2e, demo (and the legacy move-price for the retired TUSDC pool).
 
@@ -271,13 +274,14 @@ Our responses (details in [`docs/testnet-liquidity.md`](docs/testnet-liquidity.m
 **Honest limits:**
 - Not audited. Not mainnet-ready.
 - Funds sit in the user's own vault contract. Only the owner can withdraw, cancel, pause or change settings, but the contract holds the funds. We do not call this a "non-custodial smart account".
-- One pair (XLM + testnet USDC), one venue (Aquarius), one oracle (Reflector). Testnet USDC is treated as pegged to 1 USD for the oracle normalization; shared testnet USDC pools do not trade near that peg, so the demo uses a concentrated pool just below the oracle for buys (0.1092988 USDC per XLM on 2026-12-28; oracle about 0.1118–0.1119, a snapshot at recording time on 2026-12-28; the live oracle moves) and the shared deep pool for sells.
-- Reflector's testnet feed updates about every 5 minutes. When the oracle is older than 300 s, orders wait and `doctor` fails the oracle check until the next update.
+- One pair (XLM + testnet USDC), one venue (Aquarius), one oracle contract (`autopilot-oracle`: Reflector primary + Chainlink fallback). Testnet USDC is treated as pegged to 1 USD for the oracle normalization; shared testnet USDC pools do not trade near that peg, so the demo uses a concentrated pool just below the oracle for buys (0.1092988 USDC per XLM on 2026-12-28; oracle about 0.1118–0.1119, a snapshot at recording time on 2026-12-28; the live oracle moves) and the shared deep pool for sells.
+- Reflector's testnet feed updates about every 5 minutes. When Reflector is stale (older than 300 s), the oracle aggregator uses Chainlink XLM/USD (max age 6 h; testnet Chainlink updates were measured hours apart). When no source is fresh, or both are fresh and differ by more than 5% (500 bps), orders wait (`stale_oracle`) and `doctor` fails the oracle check.
 - SQLite is a cache. Deleting `data/autopilot.db` loses local waiting/failed rows (not funds or fills; fills rebuild from chain events). `npm run deploy` + `npm run seed` are needed after a testnet reset.
 - The keeper fee is 25 bps of the swap output, paid in the output token. On testnet the quote token is testnet USDC (no real value). A keeper needs a trustline for the quote asset to receive fees from sell-XLM orders.
-- The keeper soft-caps sell-XLM orders at `DEMO_MAX_ORDER_XLM` (default 20 XLM). This is a demo guard, not a product limit.
-- A Vercel deploy has no background keeper, and the demo faucet, "Run keeper now" and demo token are off on a public host by default (`DEMO_ENDPOINTS=1` turns them on). The Netlify deploy in this repo sets `KEEPER_TICK_TOKEN`, so the Netlify scheduled function in `netlify/functions/keeper-tick.mts` runs `/api/keeper/tick` every minute. The keeper runs locally with `npm run demo` or `npm run keeper`.
-- On Netlify the keeper's SQLite cache and vault list live in `/tmp` per instance. Each tick reads vaults again from the factory salt list, so a cold start finds them. Filled attempts rebuild from `order_executed` chain events (they appear after the first tick that scans the event window); local waiting/failed rows are lost on a cold start. The scheduled keeper runs once a minute, not every 15 s.
+- The keeper soft-caps sell-XLM orders at `DEMO_MAX_ORDER_XLM` (default 1000 XLM; was 20 until 2026-12-29). This is a demo guard, not a product limit.
+- A Vercel deploy has no background keeper, and the demo faucet, "Run keeper now" and demo token are off on a public host by default (`DEMO_ENDPOINTS=1` turns them on). The old Netlify deploy in this repo sets `KEEPER_TICK_TOKEN`, so the Netlify scheduled function in `netlify/functions/keeper-tick.mts` runs `/api/keeper/tick` every minute; on Railway the `keeper` service is the public keeper. The keeper runs locally with `npm run demo` or `npm run keeper`.
+- On Railway both services (`web` and `keeper`) mount a persistent volume at `/data` and set `DATA_DIR=/data`, so waiting and failed SQLite rows survive redeploys. Each service keeps its own SQLite file (they do not share one database); filled attempts are still rebuilt from `order_executed` chain events.
+- On the old Netlify host the keeper's SQLite cache and vault list live in `/tmp` per instance. Each tick reads vaults again from the factory salt list, so a cold start finds them. Filled attempts rebuild from `order_executed` chain events (they appear after the first tick that scans the event window); local waiting/failed rows are lost on a cold start. The scheduled keeper runs once a minute, not every 15 s.
 
 ---
 
@@ -293,9 +297,9 @@ npm run build
 npm run typecheck
 ```
 
-`npm test` needs Rust (`cargo`) for the contract tests. Without Rust, run `npx vitest run` to run the 82 TypeScript tests (SDK, keeper and web helpers).
+`npm test` needs Rust (`cargo`) for the contract tests. Without Rust, run `npx vitest run` to run the 85 TypeScript tests (SDK, keeper and web helpers).
 
-`scripts/e2e.ts` is the release gate. It creates a fresh testnet owner, sends 50 testnet USDC from the faucet reserve (the official issuer is not ours, so there is no mint), creates a vault, deposits XLM and USDC, creates a DCA buy (10 USDC -> XLM every 60 s, budget 20 USDC), lets the keeper fill it, cancels, creates a buy-the-dip trigger, lets the keeper fill it, creates a limit sell trigger and lets the keeper fill it, creates a stop-loss trigger and lets the keeper fill it, then withdraws everything and asserts zero balances. It does not move the shared USDC pools: XLM buys route to the concentrated demo pool and XLM sells route to the shared deep pool, and the vault enforces the oracle floor for every fill. It needs `KEEPER_SECRET`, `ADMIN_SECRET` and `DEPLOY_SECRET` in `.env`.
+`scripts/e2e.ts` is the release gate. It creates a fresh testnet owner, sends 50 testnet USDC from the faucet reserve (the official issuer is not ours, so there is no mint), creates a vault, deposits XLM and USDC, creates a DCA buy (10 USDC -> XLM every 60 s, budget 30 USDC), lets the keeper fill it, cancels, creates a buy-the-dip trigger, lets the keeper fill it, creates a limit sell trigger and lets the keeper fill it, creates a stop-loss trigger and lets the keeper fill it, then withdraws everything and asserts zero balances. Buy-direction demo orders use the 200 bps slip cap (the vault maximum) so the fill passes when the demo pool sits near the oracle floor after buys; the 30 USDC DCA budget keeps the order active if the local e2e keeper and the public Railway keeper race on the same vault. It does not move the shared USDC pools: XLM buys route to the concentrated demo pool and XLM sells route to the shared deep pool, and the vault enforces the oracle floor for every fill. It needs `KEEPER_SECRET`, `ADMIN_SECRET` and `DEPLOY_SECRET` in `.env`.
 
 ---
 

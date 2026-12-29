@@ -10,11 +10,13 @@ Railway is the main public host since 2026-12-28. It runs current `main` code an
   - Start command: `npm run start -w web`
   - Domain: https://autopilot-stellar.up.railway.app (target port 3000). The earlier assigned domain `web-production-8b170dbf.up.railway.app` was renamed and now answers 404. `autopilot.up.railway.app` is not available: another Railway app already uses it.
   - Health check: HTTP `/api/health`
-  - Variables: `KEEPER_SECRET`, `ADMIN_SECRET`, `DEPLOY_SECRET`, `DATA_DIR=/tmp/autopilot-data`, `NEXT_PUBLIC_SITE_URL=https://autopilot-stellar.up.railway.app`, `PORT=3000`
+  - Variables: `KEEPER_SECRET`, `ADMIN_SECRET`, `DEPLOY_SECRET`, `DATA_DIR=/data`, `DEMO_MAX_ORDER_XLM=1000`, `NEXT_PUBLIC_SITE_URL=https://autopilot-stellar.up.railway.app`, `PORT=3000`
+  - Volume: `web-volume` (`40bbd41c-9b34-4a89-8d71-568516bd320d`), mount path `/data`
 - Service `keeper` (`474a7c83-a149-4ecf-8de3-3c7eda5644ed`):
   - Build command: `echo no build for keeper`
   - Start command: `npm run keeper`
-  - Variables: `KEEPER_SECRET`, `KEEPER_INTERVAL_MS=15000`, `KEEPER_DRY_RUN=0`, `DEMO_MAX_ORDER_XLM=20`, `DATA_DIR=/tmp/autopilot-data`
+  - Variables: `KEEPER_SECRET`, `KEEPER_INTERVAL_MS=15000`, `KEEPER_DRY_RUN=0`, `DEMO_MAX_ORDER_XLM=1000`, `DATA_DIR=/data`
+  - Volume: `keeper-volume` (`01288ee4-faed-41ab-8688-c03fa7102542`), mount path `/data`
 - The testnet-only secrets were copied from the local `.env` file (the same values as Netlify production). They live only in Railway service variables, not in the repo. `DEMO_ENDPOINTS` is not set, so the demo faucet and "Run keeper now" stay off.
 
 ## Notes
@@ -22,25 +24,32 @@ Railway is the main public host since 2026-12-28. It runs current `main` code an
 - Railway injects `PORT` and probes the health check on that port. The web start script listens on port 3000 (`next start -H 0.0.0.0 -p 3000`), so the `web` service sets `PORT=3000`. Without it, Railway probed port 8080, the deploy stayed in DEPLOYING, and the domain answered 404 "Application not found".
 - `.railwayignore` keeps local artifacts (`.env*`, `node_modules`, `.next`, `.netlify`, `.agents`, `.claude`, `brag-output`, `data`, `target`) out of the upload. The first upload without it was 270 MB and the upload endpoint answered HTTP 413.
 - Railway does not run Netlify scheduled functions. The `keeper` service is the public keeper and runs every 15 s. Commit `2c0029d` makes the standalone keeper call `discoverVaults` from the factory before each tick: a fresh SQLite cache has no vaults, and the old keeper loop only refreshed vaults that were already in the cache.
-- SQLite lives in `/tmp/autopilot-data` inside each service, so `web` and `keeper` keep separate caches. Filled attempts are rebuilt from `order_executed` chain events on dashboard load and tick. Waiting and failed rows are local cache only.
+- SQLite now lives on a persistent volume at `/data` inside each service (`DATA_DIR=/data`, checked via `RAILWAY_VOLUME_MOUNT_PATH=/data` on the web service). `web` and `keeper` still keep separate SQLite files (they do not share one database). Waiting and failed rows survive redeploys on each service; filled attempts are also rebuilt from `order_executed` chain events on dashboard load and tick. Before 2026-12-29 the cache lived in `/tmp/autopilot-data`, so waiting/failed rows could be lost on redeploy.
 - Deploys upload the current local tree (like `railway up`), not a GitHub hook. To deploy commit `X`:
   - `RAILWAY_TOKEN=<project token> npx @railway/cli up --service web --detach`
   - `RAILWAY_TOKEN=<project token> npx @railway/cli up --service keeper --detach`
   - Make a project token in Railway → Project → Settings → Tokens (or `projectTokenCreate` in the GraphQL API).
-- Token for automation: `RAILWAY_API_TOKEN` (account token, Freebuff project secret) creates the project, services, variables and domains through the Railway GraphQL API (`https://backboard.railway.com/graphql/v2`). The CLI `railway link` answered `Unauthorized` with this account token; the CLI deploys used a project token instead.
+- Token for automation: `RAILWAY_API_TOKEN` (account token, Freebuff project secret) creates the project, services, variables and domains through the Railway GraphQL API (`https://backboard.railway.com/graphql/v2`). The CLI `railway link` answered `Unauthorized` with this account token; the CLI deploys used a project token instead. Temporary project tokens created for a deploy are deleted after use.
 
-## Checks (2026-12-28, commit `2c0029d`)
+## Checks (2026-12-29, code commit `07610ba`)
 
-- `web` deployment `1465ebdc-22af-4758-a2a1-4c19c1572ba5`: SUCCESS.
-- `keeper` deployment `ddcefeea-9d26-4ccc-b186-d286af9d41df`: SUCCESS. Logs: `[keeper] started for GAEHJTD72ELYGBK4UWPZPGWZYBSKFURCEKGBU32G2QWDSVYYYDNCS4FW every 15000 ms`, `[keeper] discovered 5 vault(s) from the factory`, `[keeper] history: added ... filled attempt(s) from chain events`, then a tick every 15 s.
-- `GET /` → 200, contains `id="demo"`, the testnet wording and the `app?vault=CDGZ…F4ZG2J` link.
+- `web` deployment `0a2a4998-b938-4eae-ba2b-172c3ff3c40a`: SUCCESS. Previous deployment in the same release: `2947a435-3c04-4b7f-808f-1a4ffe6c2ba9` (first build with the new factory, fresh demo vault and `/data` volume; the later one adds the oracle-aggregator UI wording).
+- `keeper` deployment `525fca53-0c65-4ee6-aa60-2a26312877fe`: SUCCESS. Logs: `[keeper] started for GAEHJTD72ELYGBK4UWPZPGWZYBSKFURCEKGBU32G2QWDSVYYYDNCS4FW every 15000 ms`, `[keeper] discovered 3 vault(s) from the factory`, `[keeper] history: added 1 filled attempt(s) from chain events`, then a tick every 15 s; it later discovered more vaults as e2e created them.
+- Live keeper fills on the new factory: fresh demo vault `CCPRLNVC…OP4` DCA order #1 at tx `965574b80383ec5b69a0215dbd80689faedf208133e711dc9f250a4b69937492` (ledger 6500335, oracle price7 1112709) and `137d358bf8335ea4f45314d71d726fc63d90a07e3bca6d98feca685ff1df860b` (1798525641, oracle price7 1114227); it also filled e2e vault `CBM5QJIQ…BWWL` and `CD7CY6XI…XK73` (shared factory vault discovery).
+- `GET /` → 200, contains `id="demo"`, the testnet wording and the `app?vault=CCPRLNVC…OP4` link.
 - `HEAD /brag.mp4` → 200, `content-type: video/mp4`, `content-length: 24176556`, `accept-ranges: bytes`.
-- `GET /api/health` → `ok: true` (all checks passed at check time).
-- `GET /app?vault=CDGZ…F4ZG2J` → 200, shows "Pool price is 1.1% below the oracle price" and `Fresh` (snapshot at check time).
-- `GET /api/state?vault=CDGZ…F4ZG2J` → 200; `GET /api/state?vault=CD5LPA2J…QPK` → 200 with 4 orders and 4 attempts. `GET /app?vault=CD5LPA2J…QPK` → 200 and shows the 4 older fill tx links, so the cold-start rebuild works on the new host.
-- Old Netlify production keeper: `KEEPER_DRY_RUN=1` was added to the Netlify production environment on 2026-12-28. Netlify applies an environment change to a deployed site only after a new production deploy, and Netlify production deploys are still blocked on credits. So the old Netlify keeper can still run next to the Railway keeper until a Netlify production deploy happens. Both use the same testnet keeper key (`GAEHJTD…CS4FW`). A duplicate fill reverts on chain, so a race can only add a failed attempt in the local cache of the slower keeper.
+- `GET /api/health` → `ok: true` (all 7 website checks passed at check time; `doctor` checks 11 items including oracle sources).
+- `GET /app?vault=CCPRLNVC…OP4` → 200, shows the oracle card and "Pool price is …% below the oracle price" (snapshot at check time), balances and orders.
+- `GET /api/state?vault=CCPRLNVC…OP4` → 200 with 2 orders (DCA #1 active, limit-sell trigger #2 active) and 2 Railway keeper attempts with tx links; balances 110 XLM + 53.9529673 testnet USDC at snapshot time.
+- `GET /api/health` oracle row showed the Chainlink fallback price (`1114306`, age 3 s) at 06:30 UTC, and the website check `oracle sources` passes against the new factory.
+
+## Older checks (2026-12-28, commit `2c0029d`, history)
+
+- `web` deployment `1465ebdc-22af-4758-a2a1-4c19c1572ba5`: SUCCESS; `keeper` deployment `ddcefeea-9d26-4ccc-b186-d286af9d41df`: SUCCESS. Those deployments used `DATA_DIR=/tmp/autopilot-data`, `DEMO_MAX_ORDER_XLM=20` and the old factory `CA6MFB…SFG`; they are superseded by the 2026-12-29 release above.
+- Old Netlify production keeper: `KEEPER_DRY_RUN=1` was added to the Netlify production environment on 2026-12-28, but Netlify applies an environment change only after a new production deploy, and Netlify production deploys are still blocked on credits.
 
 ## Backups and history
 
-- Netlify draft deploy `6b321f94e4d4ad24f689de48` (https://6b321f94e4d4ad24f689de48--autopilot-stellar.netlify.app) still works as a static backup: video player, `/brag.mp4`, `CDGZ…` button, dashboard warnings, cold-start attempts. It has no keeper secret (deploy-preview context).
+- Netlify draft deploy `6b321f94e4d4ad24f689de48` (https://6b321f94e4d4ad24f689de48--autopilot-stellar.netlify.app) still works as a static backup: video player, `/brag.mp4`, old `CDGZ…` button, dashboard warnings, cold-start attempts. It has no keeper secret (deploy-preview context).
 - Netlify main site https://autopilot-stellar.netlify.app still runs app code `8982d89` until Netlify credits are added. See `docs/deploy-netlify.md`.
+- Old vaults `CDGZLSRD4Q5ARRT7GBSRFDEKCCYAY6K5V7L6JZGGOMJ3DIMLSWF4ZG2J` (drained) and `CD5LPA2JF3EG5AUVAU6FKKDP2TT4VAQLWT7X2NOJ7SNTEDUVYUPLNQPK` stay in `docs/evidence.md` as history only.

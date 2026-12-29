@@ -1,5 +1,7 @@
 # Public host guide (Netlify)
 
+> **History only (since 2026-12-28/29):** Railway is the main public host. Netlify production deploys are blocked on account credits, so the Netlify main site serves an older build (app code `8982d89`) and the old demo vaults. The current release (oracle aggregator `CC6FH…AIW`, factory `CBJS6WRK…GFGPE`, fresh demo vault `CCPRLNVC…OP4`, persistent `/data` volumes) runs on Railway: see `docs/deploy-railway.md`. This Netlify guide stays for the backup/draft deploy and as history.
+
 This guide puts the web app on a public URL with Netlify. Netlify sets `NETLIFY=true` during the build and `SITE_ID` at runtime. On that host the demo endpoints (`/api/faucet`, `/api/keeper/tick`, `/api/demo-token`) are off by default. The read-only dashboard, order preview, proof strip, light/dark mode and share card work without secrets.
 
 Testnet only. Test funds only. USDC on testnet has no real value.
