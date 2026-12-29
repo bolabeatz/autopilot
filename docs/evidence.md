@@ -478,3 +478,10 @@ Notes (2026-12-29):
 - Renamed `apps/web/public/brag.mp4` to `demo.mp4` (24,176,556 bytes) and `apps/web/public/brag.jpg` to `demo.jpg` (118,727 bytes). The landing page now uses `/demo.mp4` and `/demo.jpg`, and README links the new names.
 - Added rewrites in `apps/web/next.config.ts`: `/brag.mp4` -> `/demo.mp4` and `/brag.jpg` -> `/demo.jpg`. So the old URLs keep working after the next web redeploy. The live site still serves `/brag.mp4` from the current deployment until that redeploy.
 - Earlier mentions of `brag.mp4`, `brag.jpg` and `brag-output/` in this log, README history and the deploy guides stay as history. No testnet state changed.
+
+## 2026-12-29 09:08 UTC: Demo video rename live on Railway (commit 9dd747d)
+
+Notes (2026-12-29):
+- Pushed commit `9dd747d` to `origin/main` and redeployed the Railway `web` service with `railway up --service web --detach` from the local tree at `9dd747d`. New deployment `19e13fad-e608-4c9d-9bed-f98db7dc2c6e` (2026-12-29T09:08:35Z): SUCCESS. It replaces deployment `879263b8-82e8-4c67-b7b0-e0c0907035bb`. The `keeper` service was not redeployed.
+- Live checks after the deploy: `GET /` -> 200 and the page uses only `/demo.mp4` and `/demo.jpg`; `GET /demo.mp4` -> 206 `video/mp4` (24,176,556 bytes); `GET /brag.mp4` -> 206 `video/mp4` (same file through the rewrite); `GET /demo.jpg` and `GET /brag.jpg` -> image/jpeg (118,727 bytes); `GET /app?vault=CCPRLNVC…OP4` -> 200; `GET /api/state?vault=CCPRLNVC…OP4` -> 200 with 16 attempts, balances 40 XLM + 80.5547714 testnet USDC; `GET /api/health` -> `ok: true`, all 7 checks pass.
+- Temporary Railway project tokens used for the deploys were deleted; the project token list is empty. No testnet state changed.
