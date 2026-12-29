@@ -53,8 +53,7 @@ Railway is the main public host since 2026-12-28. It runs current `main` code an
 - `web` deployment `1465ebdc-22af-4758-a2a1-4c19c1572ba5`: SUCCESS; `keeper` deployment `ddcefeea-9d26-4ccc-b186-d286af9d41df`: SUCCESS. Those deployments used `DATA_DIR=/tmp/autopilot-data`, `DEMO_MAX_ORDER_XLM=20` and the old factory `CA6MFB…SFG`; they are superseded by the 2026-12-29 release above.
 - Old Netlify production keeper: `KEEPER_DRY_RUN=1` was added to the Netlify production environment on 2026-12-28, but Netlify applies an environment change only after a new production deploy, and Netlify production deploys are still blocked on credits.
 
-## Backups and history
+## History
 
-- Netlify draft deploy `6b321f94e4d4ad24f689de48` (https://6b321f94e4d4ad24f689de48--autopilot-stellar.netlify.app) still works as a static backup: video player, `/brag.mp4`, old `CDGZ…` button, dashboard warnings, cold-start attempts. It has no keeper secret (deploy-preview context).
-- Netlify main site https://autopilot-stellar.netlify.app still runs app code `8982d89` until Netlify credits are added. See `docs/deploy-netlify.md`.
+- The old Netlify hosts (draft deploy `6b321f94e4d4ad24f689de48` and the main site `autopilot-stellar`) now return 503. They were the earlier public host and are history only; they are not backup links. See `docs/deploy-netlify.md`.
 - Old vaults `CDGZLSRD4Q5ARRT7GBSRFDEKCCYAY6K5V7L6JZGGOMJ3DIMLSWF4ZG2J` (drained) and `CD5LPA2JF3EG5AUVAU6FKKDP2TT4VAQLWT7X2NOJ7SNTEDUVYUPLNQPK` stay in `docs/evidence.md` as history only.
