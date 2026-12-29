@@ -502,3 +502,35 @@ Notes (2026-12-29):
 - Backup before the rewrite: `.local-drafts/autopilot-pre-rewrite-20261229.bundle` (126,050,097 bytes, ignored by git, sha256 `ebfec555784e99d580f3047197d690796fe8753a40046dbb018dc08d24deac7d`). A test clone from the bundle matched the old HEAD and tree.
 - Force-pushed `main` with `--force-with-lease` (old remote `9740755`). Checked after the push: new `main` is `08064d5` with the same tree; no purged path and no old email in the new history. GitHub can still serve old commits by direct SHA for a while from its cache (checked: old commits answered 200 right after the push); GitHub Support can purge cached commits on request.
 - The local workspace still has Freebuff snapshot refs under `refs/freebuff/` that point to the old history; they were not changed. No app code changed and no testnet state changed.
+
+## 2026-12-29: Old commit hashes in this log after the history rewrite
+
+Notes (2026-12-29):
+- On 2026-12-29 the `main` history was rewritten to remove the deleted internal files and the old team email. Earlier entries above keep the commit hashes as they were at the time, so those old hashes no longer resolve on GitHub. Each old hash maps to a commit in the current history:
+
+| Old hash | New hash | Commit subject in the current history |
+|---|---|---|
+| `e786f8c` | `87ea215` | fix(scripts): narrow optional swap chain XDR so strict tsc passes |
+| `44a9fc7` | `ef012e9` | ci: typecheck scripts with strict tsc |
+| `8982d89` | `1455656` | feat: use official testnet USDC as the quote asset |
+| `7e5b82d` | `e0e15cd` | fix: rebuild old keeper fills for late-discovered vaults on cold start |
+| `6dcd5ac` | `5224df4` | feat: add demo video to landing page and serve /brag.mp4 |
+| `3eaa3a9` | `bc897d0` | docs: log demo video draft deploy and Netlify production block |
+| `2c0029d` | `bc386c5` | fix: keeper service discovers factory vaults on a cold cache |
+| `6220981` | `910f956` | feat: show stale oracle and pool-vs-oracle warnings on the dashboard |
+| `4df1efc` | `2f2b82d` | docs: Railway is now the main host (web + keeper services) |
+| `07610ba` | `c80f82f` | feat: oracle aggregator with Chainlink fallback, new factory, fresh demo vault |
+| `f2e27e1` | `1d4b9bd` | fix: keeper history sync re-scans behind its cursor for late fill events |
+| `ca5effe` | `cbf1daf` | docs: remove dead Netlify backup video links (keep Railway video link) |
+| `15add6b` | `6dacd23` | docs: record demo pool rebalance and hosted /api/health ok |
+| `0cc2421` | `effe4f4` | docs: current demo vault snapshot (40 XLM + 80.55 USDC, 16 fills), verify counts 370 tx / 8 contracts, drop dead Netlify backup links |
+| `9dd747d` | `0f048ce` | chore: rename demo video assets to demo.mp4 and demo.jpg, keep old paths via rewrites |
+| `3e81673` | `08064d5` | docs: remove hackathon deadline and event framing from README, PRD and architecture |
+| `9740755` | `3dc23f1` | docs: note demo video rename deploy and live checks |
+| `4b73d65` | `48696ae` | docs: link the demo pool rebalance tx in the proof log |
+| `b152332` | `2db0626` | docs: point read-only demo vault links at the vault with live attempts |
+| `aa95d68` | `c4cca3f` | docs: refresh keeper fee balance, pool mid price and public keeper fills |
+| `56a4249` | `3350dbf` | docs: add demo video and link it from README and submission draft |
+
+- All new hashes above exist in the current history (checked with `git cat-file -e`). `README.md` now uses the new hashes. The old hashes stay in this log as history only.
+- The deploy guides (`docs/deploy-railway.md`, `docs/deploy-netlify.md`) still quote old hashes in their dated check records. Those are history notes; the live link is `README.md`.
