@@ -1,6 +1,18 @@
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { nativeToScVal } from "@stellar/stellar-sdk";
 import { describe, expect, it } from "vitest";
 import type { DecodedEvent } from "@autopilot/sdk";
-import { coldStartLedger, earliestOrderAt, executedRowsFromEvents } from "../history.js";
+import { getKv, openDb, upsertVault } from "../db.js";
+import type { ChainCtx } from "../chain.js";
+import {
+  RESCAN_OVERLAP_LEDGERS,
+  coldStartLedger,
+  earliestOrderAt,
+  executedRowsFromEvents,
+  syncVaultHistory,
+} from "../history.js";
 
 function event(overrides: Partial<DecodedEvent> = {}): DecodedEvent {
   return {
@@ -66,6 +78,74 @@ describe("coldStartLedger", () => {
     expect(coldStartLedger(6_483_323, 1_798_440_276, 1_700_000_000)).toBe(6_483_323 - 119_000);
     expect(coldStartLedger(6_483_323, 1_798_440_276, 1_798_440_276)).toBe(6_483_323 - 1_000);
     expect(coldStartLedger(5, 1_798_440_276, 1_798_440_276)).toBe(1);
+  });
+});
+
+/** Minimal raw contract event for decodeEvent -> order_executed. */
+function rawFillEvent(ledger: number, txHash: string) {
+  return {
+    type: "contract",
+    ledger,
+    ledgerClosedAt: "2026-12-29T07:03:01Z",
+    contractId: "CVAULT",
+    id: `${ledger}-1`,
+    pagingToken: `${ledger}-1`,
+    inSuccessfulContractCall: true,
+    txHash,
+    topic: [nativeToScVal("order_executed", { type: "symbol" }), nativeToScVal(1n, { type: "i128" })],
+    value: nativeToScVal({ amount_in: 100n, amount_out: 90n }),
+  };
+}
+
+describe("syncVaultHistory late events", () => {
+  it("finds a fill the RPC returns after the cursor passed its ledger, once", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "autopilot-history-"));
+    try {
+      const db = openDb(dir);
+      const row = upsertVault(db, { contractId: "CVAULT", owner: "GOWNER", now: 1_000 });
+      const vault = { id: row.id, contract_id: "CVAULT", created_at: 1_000 };
+      const calls: Array<{ start: number; end: number }> = [];
+      let latest = 5_000;
+      let available: unknown[] = [];
+      const server = {
+        getLatestLedger: async () => ({ sequence: latest }),
+        getEvents: async (req: { startLedger: number; endLedger: number }) => {
+          calls.push({ start: req.startLedger, end: req.endLedger });
+          return { events: available };
+        },
+      };
+      const chain = { server } as unknown as ChainCtx;
+      const txHash = "a".repeat(64);
+
+      // First tick: the fill at ledger 5,000 is not indexed yet. The cursor reaches 5,000.
+      expect(await syncVaultHistory(db, chain, vault, { now: () => 1_500 })).toBe(0);
+      expect(getKv(db, "history_ledger:CVAULT")).toBe("5000");
+
+      // Second tick: the RPC now returns the ledger-5,000 event. The re-scan overlaps the cursor.
+      latest = 5_005;
+      available = [rawFillEvent(5_000, txHash)];
+      expect(await syncVaultHistory(db, chain, vault, { now: () => 1_500 })).toBe(1);
+      expect(calls[1]?.start).toBe(5_000 + 1 - RESCAN_OVERLAP_LEDGERS);
+      expect(calls[1]?.end).toBe(5_005);
+      const rows = db
+        .prepare("SELECT onchain_id, result, tx_hash FROM attempts WHERE vault_id = ?")
+        .all(vault.id);
+      expect(rows).toEqual([{ onchain_id: 1, result: "ok", tx_hash: txHash }]);
+
+      // Third tick: the same event is re-scanned but not added again.
+      latest = 5_010;
+      expect(await syncVaultHistory(db, chain, vault, { now: () => 1_500 })).toBe(0);
+      expect(
+        (
+          db.prepare("SELECT COUNT(*) AS n FROM attempts WHERE vault_id = ?").get(vault.id) as {
+            n: number;
+          }
+        ).n,
+      ).toBe(1);
+      db.close();
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 });
 

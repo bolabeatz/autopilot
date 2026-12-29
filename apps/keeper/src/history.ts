@@ -17,6 +17,14 @@ const LEDGERS_PER_SCAN = 10_000;
 const HISTORY_WINDOW_LEDGERS = 119_000;
 /** Cold start catch-up cap per call (about 7 days of ledgers in 12 scans). */
 const MAX_SCANS_PER_CALL = 12;
+/**
+ * Re-scan this many ledgers behind the stored cursor on each call. The RPC can
+ * return a ledger's events only after a later tick has already scanned that
+ * ledger; without the overlap the cursor would move past the fill and the ok
+ * attempt would never be added. About 10 minutes of ledgers at 5 s each.
+ * Re-scanned fills are skipped by tx hash, so the overlap adds no duplicates.
+ */
+export const RESCAN_OVERLAP_LEDGERS = 120;
 
 /** Earliest order creation time (unix seconds) from a list of orders, or null. */
 export function earliestOrderAt(orders: Array<{ createdAt: number }>): number | null {
@@ -110,7 +118,12 @@ export async function syncVaultHistory(
       ? Math.min(vault.created_at, opts.firstOrderAt)
       : vault.created_at;
   const firstStart = coldStartLedger(latestSeq, now(), activityAt);
-  let start = Number.isSafeInteger(stored) && stored > 0 ? stored + 1 : firstStart;
+  // Start a little behind the stored cursor so a fill event that the RPC
+  // returned late is still found on the next tick.
+  let start =
+    Number.isSafeInteger(stored) && stored > 0
+      ? Math.max(1, stored + 1 - RESCAN_OVERLAP_LEDGERS)
+      : firstStart;
   if (start < windowStart) start = windowStart;
 
   let added = 0;
