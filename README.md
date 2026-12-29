@@ -36,7 +36,7 @@ Then open the live web app while `npm run demo` runs:
 - Dashboard: http://localhost:3000/app (connect a testnet wallet to create a vault and orders)
 - Read-only dashboard, no wallet: http://localhost:3000/app?vault=CCPRLNVCSEPCJFBHB3DZD4INQZWBQJ7FLA5HAHFFLUCKYPU3JCTCWOP4
 
-The same app is live on Railway (public host, no setup). The Railway project `autopilot` has two services from this repo on `main` (keeper deployed from `main` at `f2e27e1`, which includes the history sync overlap fix; web deployment from `07610ba`), with a persistent volume at `/data` on each service:
+The same app is live on Railway (public host, no setup). The Railway project `autopilot` has two services from this repo deployed from `main` (web and keeper both include the history sync overlap fix `f2e27e1`), with a persistent volume at `/data` on each service:
 
 - Landing page: https://autopilot-stellar.up.railway.app
 - Read-only dashboard, no wallet: https://autopilot-stellar.up.railway.app/app?vault=CCPRLNVCSEPCJFBHB3DZD4INQZWBQJ7FLA5HAHFFLUCKYPU3JCTCWOP4

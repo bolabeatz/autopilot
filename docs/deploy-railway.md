@@ -31,6 +31,13 @@ Railway is the main public host since 2026-12-28. It runs current `main` code an
   - Make a project token in Railway → Project → Settings → Tokens (or `projectTokenCreate` in the GraphQL API).
 - Token for automation: `RAILWAY_API_TOKEN` (account token, Freebuff project secret) creates the project, services, variables and domains through the Railway GraphQL API (`https://backboard.railway.com/graphql/v2`). The CLI `railway link` answered `Unauthorized` with this account token; the CLI deploys used a project token instead. Temporary project tokens created for a deploy are deleted after use.
 
+## Checks (2026-12-29 07:55 UTC, web redeployed from `main`)
+
+- `web` deployment `879263b8-82e8-4c67-b7b0-e0c0907035bb` (2026-12-29T07:55:29Z): SUCCESS, volume `/data`, build `npm run build`, start `npm run start -w web`. It uploads the local tree at `main` (`0cc2421`), so the web service now has the history sync overlap fix `f2e27e1` too. It replaces deployment `0a2a4998-b938-4eae-ba2b-172c3ff3c40a` (build `07610ba`).
+- Site checks after the deploy: `GET /` → 200; `GET /app?vault=CCPRLNVC…OP4` → 200 (contains "Pool price is 0.2% below the oracle price" and "Testnet — test funds only. USDC on testnet has no real value."); `GET /api/state?vault=CCPRLNVC…OP4` → 200 with 16 ok attempts, DCA #1 `completed`, trigger #2 `active`, balances 40 XLM + 80.5547714 testnet USDC; `GET /brag.mp4` → 200 `video/mp4`; `GET /brag.jpg` → 200 `image/jpeg`.
+- `GET /api/health` → `ok: true`, all 7 checks pass (oracle price7 `1105767`, age 106 s; demo pool quote: 10 XLM -> `38094603` raw USDC vs floor `10947093`, 10 USDC -> `902299181` raw XLM vs floor `895306153`).
+- `keeper` deployment stays `e86ee933-6e39-484a-9336-cf89426a5c01` (SUCCESS, 07:45:33Z).
+
 ## Checks (2026-12-29 07:45 UTC, keeper redeployed from `main`)
 
 - `keeper` deployment `e86ee933-6e39-484a-9336-cf89426a5c01`: SUCCESS (build command `echo no build for keeper`, start `npm run keeper`, volume `/data`). It uploads the local tree at `main` (`f2e27e1` history sync overlap fix `RESCAN_OVERLAP_LEDGERS = 120` plus the two docs commits after it). Logs: `[keeper] started for GAEHJTD72ELYGBK4UWPZPGWZYBSKFURCEKGBU32G2QWDSVYYYDNCS4FW every 15000 ms`, then a tick every 15 s: `[keeper] tick {"checked":1,"executed":0,"waiting":0,"failed":0,"pending":0,"notDue":0,"triggerWaiting":1}`. The one checked vault is the demo vault `CCPRLNVC…OP4` (its limit-sell trigger waits for the target price); no `history sync failed` line. The `web` service is still on deployment `0a2a4998-b938-4eae-ba2b-172c3ff3c40a` (build `07610ba`) and was not redeployed.
