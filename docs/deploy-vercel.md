@@ -1,5 +1,7 @@
 # Public host guide (Vercel)
 
+> **History only (since 2026-12-28):** Railway is the main public host (see `docs/deploy-railway.md`). No Vercel deploy is live. This guide stays as an alternative host guide and as history.
+
 This guide puts the web app on a public URL. Vercel sets `VERCEL=1`. On that host the demo endpoints (`/api/faucet`, `/api/keeper/tick`, `/api/demo-token`) are off by default, and there is no background keeper. The read-only dashboard, order preview, proof strip, light/dark mode and share card work without secrets.
 
 Testnet only. Test funds only. USDC on testnet has no real value.
@@ -24,7 +26,7 @@ Testnet only. Test funds only. USDC on testnet has no real value.
    - oracle and pool prices show numbers (no error text);
    - the faucet buttons and "Run keeper now" are not shown;
    - the keeper line says this public host has no background keeper.
-5. Add the public URL to `README.md` (top of the Judge quickstart) and to `docs/submission.md`.
+5. Add the public URL to `README.md` (top of the Judge quickstart).
 
 ## Honest limits on a public host
 

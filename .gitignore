@@ -12,3 +12,8 @@ test_snapshots/
 *.log
 *.tsbuildinfo
 .netlify/
+.agents/
+.claude/
+.cloud-attachments/
+skills-lock.json
+.local-drafts/

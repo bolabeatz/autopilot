@@ -1,8 +1,7 @@
 # Autopilot — Architecture
 
-**Status:** Draft v1.0 — December 21, 2026
-**Read first:** `ARCHITECTURE_ESSENTIALS.md` (short outline). This file has the full detail.
-**Related:** `PRD.md`, `project_structure.md`, `AGENTS.md`, `CLAUDE.md`.
+**Status:** Day-1 design record (December 21, 2026). This file keeps the original design. For the current testnet release (official Circle testnet USDC instead of the retired TUSDC token, the oracle aggregator with Reflector primary + Chainlink fallback, the 25 bps keeper fee and the concentrated XLM/USDC demo pool), see `README.md` and `docs/evidence.md`.
+**Related:** `PRD.md`, `README.md`.
 
 ---
 
@@ -772,7 +771,7 @@ If short on time: put this in the README as "designed, not built" and do not cla
 | S5 | TUSDC as a Stellar Asset Contract (issuer account + SAC deploy + mint) | Deploy and mint; check decimals = 7 | Use existing test dollar from Aquarius issuer (and handle route pollution) |
 | S6 | Soroban storage TTL needed for orders/config | Extend TTL on write; check an order is readable after a simulated wait (or docs value) | Bump TTL to the network max allowed per write |
 
-Timebox: S1–S4 on day 1. If S1 **and** S4 both fail, stop and re-scope with the human before building the execute path.
+Timebox: S1–S4 on day 1. If S1 **and** S4 both fail, stop and re-scope before building the execute path.
 
 ---
 
@@ -780,10 +779,8 @@ Timebox: S1–S4 on day 1. If S1 **and** S4 both fail, stop and re-scope with th
 
 - `PRD.md` — what, who, scope, requirements, timeline.
 - `ARCHITECTURE.md` — this file.
-- `ARCHITECTURE_ESSENTIALS.md` — the short, must-know outline.
-- `project_structure.md` — repo tree and file map.
-- `AGENTS.md` — working agreement for coding agents.
-- `CLAUDE.md` — same agreement for Claude Code (kept in sync).
+- `README.md` — current testnet release, run steps, proof links and honest limits.
+- `docs/evidence.md` — append-only proof log.
 
 ---
 

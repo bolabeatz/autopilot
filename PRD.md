@@ -1,9 +1,6 @@
 # Autopilot — Product Requirements Document (PRD)
 
-**Status:** Draft v1.0 — December 21, 2026
-**Event:** Stellar Hacks: Full Orbit (2026 Year in Review Hackathon)
-**Submission deadline:** December 29, 2026, 20:00 UTC
-**Team:** Solo builder or small team. Docs are written for one builder plus coding agents.
+**Status:** Day-1 draft (December 21, 2026). This file keeps the original plan; some details changed during the build (for example TUSDC was replaced by official Circle testnet USDC, the oracle aggregator adds a Chainlink fallback, and the keeper fee is 25 bps). See `README.md`, `ARCHITECTURE.md` and `docs/evidence.md` for the current testnet release.
 
 ---
 
@@ -39,24 +36,6 @@ Users must watch charts and click each trade by hand. Large sellers move the pri
 | Aquarius, Soroswap, Curve, Stellar order book | Real swap venues. Aquarius and Soroswap have testnet deployments. |
 | Reflector, RedStone, Pyth, Chainlink | Price triggers with a freshness check. Reflector for the MVP. |
 | Native Stellar DEX | Fast finality and low fees make small, frequent orders practical. |
-
-### 2.3 Why this idea and not the others (scan context)
-
-We scanned all 648 submissions in the hackathon data by keyword and read the strongest matches.
-
-| Candidate idea | Why it was dropped |
-|---|---|
-| Tap — one contract, many "W" deposit addresses | Taken and far ahead: **Cubby** (73 commits, mainnet USDC, tested), plus builds 8 and 48. Also **MuxPay**, **MuxPort**, **BellGate**, **MuxSweep**, **Docus**, **MuxFlow**. |
-| PQ Safe — post-quantum smart account | Taken: **Cubby**, **Detent**, **ClearMux**, **QuantumVault**, **Strongroom**, **Lifeboat**, **STEQ**, **Qrypton** and more. |
-| Agent Mandate — spending policy for AI agents | Saturated: 138 keyword hits, **OrbitGuard** and many others. |
-| Pulse — prediction market | Strong rivals with live apps and tests: **Callboard**, **Verdict**, **Sunnyfi**, **TriadGuard**. |
-| Fleet — upgrade many contracts in one transaction | Direct rivals: **Fleet** (mg-mg-mg) and **FleetSafe** (Terrakin99); plus **UpgradeProof** and **Proofgate**. |
-| Meter Desk — per-token billing over MPP | Saturated: 30+ entries (**Trickle**, **Sip**, **ToPayXLM**, **TokenOrbit**, **MeterTab**) plus Stellar's own MPP demo. |
-| Ladder — borrow against tokenized funds | Taken: **rUSD**, **Overdose**, **Nostro**, **Navline**, **Afterhours**, **TideMark**, **Haircut**. |
-| Blind Payroll — private salaries | Taken: **Stubseal**, **XRayVault**, **NeonZK**, **VEIL-30**. Tools are also immature. |
-| **Autopilot — order automation on Stellar DEXs** | **Chosen.** Thin lane: 0 trading bots, 0 TWAP orders, 1 loose DCA mention. Only 1 build mentions delegated auth. Almost no build uses the 2026 DeFi launches. |
-
-Thin groups found: privacy (~16 hits), cross-chain (9 hits, all CCTP; **0** use LayerZero or Axelar), DeFi automation and yield (near 0), cross-chain is higher risk for 8 days.
 
 ---
 
@@ -196,17 +175,7 @@ Full detail is in ARCHITECTURE.md §8. Short version:
 
 ---
 
-## 8. Judging alignment
-
-Scoring: Working product 30, Innovation 25, Market fit 25, Code quality 20. Ties go to higher Working product. Only work done in the submission period counts. Claims judges cannot confirm count as not done.
-
-| Criterion | Target | How Autopilot earns it |
-|---|---|---|
-| Working product (30) | 26 | Small contract surface, real testnet swaps, one-command demo, `doctor`, two full rehearsal runs, safe failure paths. |
-| Innovation (25) | 23 | First order-automation product on Stellar. Open keeper + on-chain rules + oracle-enforced slippage. Real stretch: CAP-71 delegated auth. Honest cap: Aquarius already has one-shot limit orders for classic accounts. |
-| Market fit (25) | 23 | Clear users (XLM holders, stablecoin earners, treasuries). Proven demand for DCA and limit orders on other venues. Wallets can embed the SDK. |
-| Code quality (20) | 18–19 | Rust tests for every rule and auth path, keeper unit tests, typed SDK, no secrets, honest docs, reproducible deploy. |
-| **Total** | **~90** | |
+## 8. Honest claims
 
 ### 8.1 Claims we must NOT make
 - Do not say "non-custodial" for the vault unless it is a smart account owned by the user. Phase 1 is a user-owned vault contract. The owner alone can withdraw, but the contract holds the funds. Say: "funds sit in your own vault contract; only you can withdraw."
@@ -254,7 +223,7 @@ Scoring: Working product 30, Innovation 25, Market fit 25, Code quality 20. Ties
 | 5 | Dec 25 | Web app: connect, vault, deposit, create order, dashboard, history. | Full flow in a browser on testnet. |
 | 6 | Dec 26 | `doctor`, `seed`, `move-price`, demo scripts, one-command demo. Stretch only if green. | Fresh clone → `npm run demo` works. |
 | 7 | Dec 27 | Two full rehearsals, README, evidence file, video (optional). | Submission checklist complete. |
-| 8 | Dec 28–29 | Buffer, final rehearsal, submit early (deadline 20:00 UTC Dec 29). | Submitted. |
+| 8 | Dec 28–29 | Buffer, final rehearsal, submit early. | Submitted. |
 
 ---
 
@@ -267,7 +236,7 @@ Scoring: Working product 30, Innovation 25, Market fit 25, Code quality 20. Ties
 - [ ] Demo video (optional, 2 minutes): DCA fill, limit sell fill, stop-loss fill, cancel + withdraw, keeper waiting on a stale feed or thin quote.
 - [ ] Honest note on testnet liquidity and TUSDC.
 - [ ] No secrets, no private keys, no `.env` in the repo.
-- [ ] Submitted on DoraHacks before December 29, 2026, 20:00 UTC.
+- [ ] Submitted on DoraHacks.
 
 ---
 

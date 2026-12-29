@@ -1,5 +1,7 @@
 # Day-1 spikes (S1–S6): results
 
+> **History note (2026-12-29):** these are the Day-1 spike notes from December 21, 2026. They record the retired TUSDC test token and the original Reflector-only oracle. The current release uses official Circle testnet USDC and the oracle aggregator (Reflector primary + Chainlink fallback). See `README.md` and `docs/testnet-liquidity.md`.
+
 **Date:** 2026-12-21
 **Network:** Stellar testnet, protocol 30 (RPC `https://soroban-testnet.stellar.org`, passphrase `Test SDF Network ; September 2015`)
 **Status:** All six spikes ran on testnet with real transactions. S1, S2, S3, S4 and S5 pass. S6 is proven for network limits and TTL extension; the long-wait check is not practical and uses the documented limit.
