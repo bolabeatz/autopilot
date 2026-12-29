@@ -21,6 +21,7 @@ import {
   createDca,
   createTrigger,
   createVault,
+  decodeEvent,
   deposit,
   getAquariusQuote,
   getConfig,
@@ -36,7 +37,7 @@ import {
   type Deployment,
   type Order,
 } from "@autopilot/sdk";
-import { getActiveOrders, getLastAttempt, openDb, upsertVault } from "../apps/keeper/src/db.js";
+import { getActiveOrders, getLastAttempt, getOkAttempt, openDb, upsertVault } from "../apps/keeper/src/db.js";
 import { createChainCtx, readVaultSnapshot } from "../apps/keeper/src/chain.js";
 import { tick } from "../apps/keeper/src/loop.js";
 
@@ -275,15 +276,16 @@ async function main(): Promise<void> {
     log(`oracle ${oracle.price7} before ${why}; shared testnet USDC pools are not moved`);
   };
 
-  // 4. DCA buy: 10 USDC -> XLM, budget 30 USDC, every 60 s. The 30 USDC budget keeps the
-  // order active when the local keeper and the public Railway keeper race on the same vault.
+  // 4. DCA buy: 10 USDC -> XLM, budget 10 USDC (exactly one run), every 60 s. With a one-run
+  // budget the order is Completed after the single fill, so the public Railway keeper can
+  // never fill a second run on the shared factory vault.
   const dcaRes = await (async () => {
     // The demo pool price can sit up to the 200 bps slip cap away from the oracle after buys.
     const tx = await createDca(server, NETWORK_PASSPHRASE, owner.publicKey(), vault, {
       tokenIn: deployment.quoteAsset.sac,
       tokenOut: deployment.xlm,
       amountPerRun: 10n * QUOTE,
-      totalBudget: 30n * QUOTE,
+      totalBudget: 10n * QUOTE,
       intervalSecs: 60,
       maxSlippageBps: 200,
     });
@@ -294,7 +296,7 @@ async function main(): Promise<void> {
     new Date().toISOString().slice(0, 10),
     dcaRes.ledger,
     dcaRes.hash,
-    `created DCA order #${dcaId}: 10 ${Q} -> XLM every 60 s, budget 30 ${Q}`,
+    `created DCA order #${dcaId}: 10 ${Q} -> XLM every 60 s, budget 10 ${Q}`,
   );
   log(`dca order id: ${dcaId}`);
 
@@ -303,6 +305,31 @@ async function main(): Promise<void> {
 
   // XLM buys pass the oracle floor only when the pool is at or below the oracle.
   await alignPool("below", "DCA buy");
+
+  // Fallback proof of a fill when the public Railway keeper wins the race: the local SQLite
+  // history cursor can move past a ledger before the RPC returns its events, so read the
+  // order_executed event for this order from chain, starting at the order creation ledger.
+  const findFillTx = async (orderId: bigint, fromLedger: number): Promise<string | null> => {
+    const latest = await server.getLatestLedger();
+    let start = Math.max(1, fromLedger);
+    while (start <= latest.sequence) {
+      const end = Math.min(latest.sequence, start + 9999);
+      const res = await server.getEvents({
+        startLedger: start,
+        endLedger: end,
+        filters: [{ type: "contract", contractIds: [vault] }],
+        limit: 100,
+      });
+      for (const raw of res.events) {
+        const ev = decodeEvent(raw);
+        if (ev.name === "order_executed" && String(ev.topics[0]) === orderId.toString() && ev.txHash) {
+          return ev.txHash;
+        }
+      }
+      start = end + 1;
+    }
+    return null;
+  };
 
   // 5. Wait until due and let the keeper tick execute it (no manual execute call).
   await waitFor(
@@ -325,10 +352,18 @@ async function main(): Promise<void> {
         maxOrderXlm: 20,
         log: (line) => log(`keeper: ${line}`),
       });
+      // Any successful fill for this order counts: the local keeper or the public Railway
+      // keeper (its fill is imported from chain events with the event time, which can be
+      // older than a later local waiting row, so check for an ok row directly).
+      const ok = getOkAttempt(db, vaultRow.id, dcaId);
+      if (ok && ok.tx_hash) return ok;
+      const onChain = await getOrder(server, NETWORK_PASSPHRASE, keeper.publicKey(), vault, dcaId);
+      if (onChain.status === "completed") {
+        const txHash = await findFillTx(dcaId, dcaRes.ledger);
+        if (txHash) return { tx_hash: txHash };
+      }
       const last = getLastAttempt(db, vaultRow.id, dcaId);
-      if (!last) return null;
-      if (last.result === "ok" && last.tx_hash) return last;
-      if (last.result === "failed") throw new Error(`keeper attempt failed: ${last.reason ?? "unknown"}`);
+      if (last && last.result === "failed") throw new Error(`keeper attempt failed: ${last.reason ?? "unknown"}`);
       return null;
     },
   );
@@ -340,10 +375,13 @@ async function main(): Promise<void> {
     `keeper filled DCA order #${dcaId} (10 ${Q} -> XLM) with no manual execute call`,
   );
 
+  // Strict one-fill check: the 10 USDC budget is spent in exactly one run and the order is Completed.
   const afterDca = await getOrder(server, NETWORK_PASSPHRASE, keeper.publicKey(), vault, dcaId);
-  const spent = 30n * QUOTE - afterDca.remainingIn;
-  if (spent < 10n * QUOTE || spent > 20n * QUOTE || spent % (10n * QUOTE) !== 0n) {
-    throw new Error(`unexpected remaining_in ${afterDca.remainingIn} (spent ${spent})`);
+  if (afterDca.remainingIn !== 0n) {
+    throw new Error(`unexpected remaining_in ${afterDca.remainingIn} (expected 0 after one run)`);
+  }
+  if (afterDca.status !== "completed") {
+    throw new Error(`DCA order should be completed after one run: ${afterDca.status}`);
   }
   if (afterDca.nextRunAt <= before.nextRunAt) throw new Error("next_run_at did not advance");
   const snapAfterDca = await readVaultSnapshot(chain, vault);
@@ -351,13 +389,37 @@ async function main(): Promise<void> {
     `after DCA: remaining ${afterDca.remainingIn}, next_run_at ${afterDca.nextRunAt}, balances XLM ${snapAfterDca.balances.xlm} ${Q} ${snapAfterDca.balances.quote}`,
   );
 
-  // 6. Cancel the DCA order.
+  // 6. Cancel a separate long-interval DCA order. Its first run is 3600 s away, so the public
+  // Railway keeper cannot fill it (or complete it) before the owner cancels it.
+  const cancelOrderRes = await (async () => {
+    const tx = await createDca(server, NETWORK_PASSPHRASE, owner.publicKey(), vault, {
+      tokenIn: deployment.xlm,
+      tokenOut: deployment.quoteAsset.sac,
+      amountPerRun: 5n * XLM,
+      totalBudget: 5n * XLM,
+      intervalSecs: 3600,
+      maxSlippageBps: 100,
+    });
+    return send(server, tx, owner);
+  })();
+  const cancelId = BigInt(cancelOrderRes.returnValue as bigint);
+  await evidence(
+    new Date().toISOString().slice(0, 10),
+    cancelOrderRes.ledger,
+    cancelOrderRes.hash,
+    `created DCA order #${cancelId}: 5 XLM -> ${Q} every 3600 s, budget 5 XLM (for the cancel test)`,
+  );
   {
-    const tx = await cancelOrder(server, NETWORK_PASSPHRASE, owner.publicKey(), vault, dcaId);
+    const tx = await cancelOrder(server, NETWORK_PASSPHRASE, owner.publicKey(), vault, cancelId);
     const res = await send(server, tx, owner);
-    await evidence(new Date().toISOString().slice(0, 10), res.ledger, res.hash, `owner cancelled DCA order #${dcaId}`);
+    await evidence(
+      new Date().toISOString().slice(0, 10),
+      res.ledger,
+      res.hash,
+      `owner cancelled DCA order #${cancelId} (long-interval order, never due)`,
+    );
   }
-  const cancelled = await getOrder(server, NETWORK_PASSPHRASE, keeper.publicKey(), vault, dcaId);
+  const cancelled = await getOrder(server, NETWORK_PASSPHRASE, keeper.publicKey(), vault, cancelId);
   if (cancelled.status !== "cancelled") throw new Error(`cancel did not work: ${cancelled.status}`);
 
   // 7. Buy-the-dip trigger: 10 USDC -> XLM when price <= target (target set 5% above the fresh oracle price).
@@ -394,10 +456,15 @@ async function main(): Promise<void> {
         maxOrderXlm: 20,
         log: (line) => log(`keeper: ${line}`),
       });
+      const ok = getOkAttempt(db, vaultRow.id, triggerId);
+      if (ok && ok.tx_hash) return ok;
+      const onChain = await getOrder(server, NETWORK_PASSPHRASE, keeper.publicKey(), vault, triggerId);
+      if (onChain.status === "completed") {
+        const txHash = await findFillTx(triggerId, triggerRes.ledger);
+        if (txHash) return { tx_hash: txHash };
+      }
       const last = getLastAttempt(db, vaultRow.id, triggerId);
-      if (!last) return null;
-      if (last.result === "ok" && last.tx_hash) return last;
-      if (last.result === "failed") throw new Error(`keeper trigger failed: ${last.reason ?? "unknown"}`);
+      if (last && last.result === "failed") throw new Error(`keeper trigger failed: ${last.reason ?? "unknown"}`);
       return null;
     },
   );
@@ -449,10 +516,15 @@ async function main(): Promise<void> {
           maxOrderXlm: 20,
           log: (line) => log(`keeper: ${line}`),
         });
+        const ok = getOkAttempt(db, vaultRow.id, id);
+        if (ok && ok.tx_hash) return ok;
+        const onChain = await getOrder(server, NETWORK_PASSPHRASE, keeper.publicKey(), vault, id);
+        if (onChain.status === "completed") {
+          const txHash = await findFillTx(id, res.ledger);
+          if (txHash) return { tx_hash: txHash };
+        }
         const last = getLastAttempt(db, vaultRow.id, id);
-        if (!last) return null;
-        if (last.result === "ok" && last.tx_hash) return last;
-        if (last.result === "failed") throw new Error(`keeper ${kind} failed: ${last.reason ?? "unknown"}`);
+        if (last && last.result === "failed") throw new Error(`keeper ${kind} failed: ${last.reason ?? "unknown"}`);
         return null;
       },
     );
@@ -494,7 +566,8 @@ async function main(): Promise<void> {
     throw new Error("vault still holds tokens after full withdraw");
   }
 
-  // Sanity: list_orders includes all five orders; active candidates are now empty.
+  // Sanity: list_orders includes all five orders (one completed DCA, one cancelled DCA, three triggers);
+  // active candidates are now empty.
   const orders: Order[] = await listOrders(server, NETWORK_PASSPHRASE, keeper.publicKey(), vault);
   log(`orders on chain: ${orders.map((o) => `#${o.id}:${o.kind}:${o.status}`).join(", ")}`);
   log(`active candidates in DB: ${getActiveOrders(db).length}`);

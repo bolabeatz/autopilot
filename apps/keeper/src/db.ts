@@ -264,6 +264,17 @@ export function getLastAttempt(db: Db, vaultDbId: number, onchainId: bigint): At
   return row ?? null;
 }
 
+/** Latest successful fill for one order (any keeper, local or from chain events). */
+export function getOkAttempt(db: Db, vaultDbId: number, onchainId: bigint): AttemptRow | null {
+  const row = db
+    .prepare(
+      `SELECT * FROM attempts WHERE vault_id = ? AND onchain_id = ? AND result = 'ok'
+       ORDER BY at DESC, id DESC LIMIT 1`,
+    )
+    .get(vaultDbId, onchainId.toString()) as AttemptRow | undefined;
+  return row ?? null;
+}
+
 export function getLastPendingAttempt(
   db: Db,
   vaultDbId: number,
