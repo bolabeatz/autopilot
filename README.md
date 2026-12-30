@@ -216,8 +216,10 @@ Env vars (names only; secrets live in `.env` which is gitignored — never commi
 | `DATA_DIR` (default `./data`) | keeper, web | no |
 | `DEMO_TICK_TOKEN` | web faucet and keeper tick (`npm run demo` generates it when empty) | **yes (demo only)** |
 | `DEMO_ENDPOINTS` (0/1; empty = on locally, off on Vercel and Netlify) | web demo endpoints: `/api/faucet`, `/api/keeper/tick`, `/api/demo-token` | no |
-| `ALERT_WEBHOOK_URL` | `npm run monitor` alert webhook (optional; unset by default) | **yes** |
-| `MONITOR_GRACE_SECS` (120), `MONITOR_PENDING_TIMEOUT_SECS` (300), `MONITOR_STALE_KEEPER_SECS` (900) | `npm run monitor` thresholds | no |
+| `ALERT_WEBHOOK_URL` | `npm run monitor` and the Railway web in-process monitor schedule (optional; set in Railway variables only, never in the repo; unset by default) | **yes** |
+| `MONITOR_GRACE_SECS` (120), `MONITOR_PENDING_TIMEOUT_SECS` (300), `MONITOR_STALE_KEEPER_SECS` (900) | `npm run monitor` and the web monitor schedule thresholds | no |
+| `MONITOR_SCHEDULE` (on by default on Railway; `0` = off, `1` = force on) | web server in-process monitor schedule | no |
+| `MONITOR_INITIAL_DELAY_MS` (15000), `MONITOR_INTERVAL_MS` (900000 = 15 min) | web server in-process monitor schedule | no |
 | `KEEPER_TICK_TOKEN` (24+ chars) | web `/api/keeper/tick` when the Netlify scheduled function calls it with `x-keeper-tick-token` | **yes (public host only)** |
 
 ### Web app
@@ -259,7 +261,7 @@ Our responses (details in [`docs/testnet-liquidity.md`](docs/testnet-liquidity.m
 - Vault + factory + oracle aggregator contracts with unit tests and invariant/fuzz-style tests (23 vault + 7 factory + 20 oracle cases = 50 Rust tests: auth, validation, timing, triggers, stale/future oracle, slippage floor, vault slippage cap, keeper fee paid and floor after fee, swap-chain validation up to 4 hops, re-entrancy lock, router-short revert, pause, cancel, double-execute, insufficient balance, buy-the-dip math, factory pinned config and limits, oracle primary/fallback freshness, 5% agreement and fail-closed cases; plus deterministic randomized property tests for floor math, DCA/fee balance invariants, pause and validation invariants, factory fee bounds and validation, and oracle freshness/agreement rules).
 - Keeper loop with SQLite cache: executes due DCA and triggered orders without manual calls, waits on stale oracle/off-market quote, backs off, never logs secrets. Keeper vault discovery reads the factory `next_salt` and derives each vault address from its salt. Filled attempts are also rebuilt from `order_executed` chain events on each tick and dashboard load.
 - Oracle aggregator crate (`contracts/oracle`): 20 Rust tests cover primary freshness, fallback path, future timestamps, 5% agreement, stale/fail-closed cases, price normalization, and a randomized property test that compares 2,000 random feed states with the freshness and agreement rules.
-- SDK (typed contract calls, Aquarius quote client, oracle read/normalize with Chainlink fallback constants, floor math, keeper fee math, event decode) with vitest tests (99 TypeScript tests with keeper and web helpers).
+- SDK (typed contract calls, Aquarius quote client, oracle read/normalize with Chainlink fallback constants, floor math, keeper fee math, event decode) with vitest tests (106 TypeScript tests with keeper and web helpers).
 - Web app with wallet connect, vault creation, deposit/withdraw, order creation/cancel, pause, attempts table, read-only mode.
 - Scripts: deploy, seed, doctor, e2e, demo (and the legacy move-price for the retired TUSDC pool).
 
@@ -284,7 +286,7 @@ Our responses (details in [`docs/testnet-liquidity.md`](docs/testnet-liquidity.m
 - The keeper soft-caps sell-XLM orders at `DEMO_MAX_ORDER_XLM` (default 1000 XLM; was 20 until 2026-12-29). This is a demo guard, not a product limit.
 - A Vercel deploy has no background keeper, and the demo faucet, "Run keeper now" and demo token are off on a public host by default (`DEMO_ENDPOINTS=1` turns them on). The old Netlify host (now offline, returns 503) set `KEEPER_TICK_TOKEN` for the scheduled function in `netlify/functions/keeper-tick.mts`; on Railway the `keeper` service is the public keeper. The keeper runs locally with `npm run demo` or `npm run keeper`.
 - On Railway both services (`web` and `keeper`) mount a persistent volume at `/data` and set `DATA_DIR=/data`, so waiting and failed SQLite rows survive redeploys. Each service keeps its own SQLite file (they do not share one database); filled attempts are still rebuilt from `order_executed` chain events.
-- Missed-fill monitoring is local: `npm run monitor` and `/api/monitor` read the local SQLite cache. They report a due DCA run with no fill, a stuck pending tx and a stale keeper on that cache. They do not read the chain directly. Alert webhook is optional (`ALERT_WEBHOOK_URL`) and not set on the Railway services by default.
+- Missed-fill monitoring reads the local SQLite cache (`npm run monitor`, `/api/monitor`, and the Railway web service schedule). It reports a due DCA run with no fill, a stuck pending tx and a stale keeper on that cache. It does not read the chain directly. On Railway the `web` service runs the check in-process: first check 15 s after server start, then every 15 min (set `MONITOR_SCHEDULE=0` to turn it off, or change `MONITOR_INTERVAL_MS`). On error findings it posts to `ALERT_WEBHOOK_URL`; set that variable in the Railway `web` service variables (not in the repo). The URL is never logged.
 - Any funded account can run an independent keeper without our Railway service (see [`docs/keeper-operators.md`](docs/keeper-operators.md)). There is no keeper registry or allowlist. Multiple keepers may race for the same order; only the first valid fill is paid.
 - On the old Netlify host (now offline, returns 503) the keeper's SQLite cache and vault list lived in `/tmp` per instance. Each tick reads vaults again from the factory salt list, so a cold start finds them. Filled attempts rebuild from `order_executed` chain events (they appear after the first tick that scans the event window); local waiting/failed rows are lost on a cold start. The scheduled keeper runs once a minute, not every 15 s.
 
@@ -303,7 +305,7 @@ npm run build
 npm run typecheck
 ```
 
-`npm test` needs Rust (`cargo`) for the contract tests. Without Rust, run `npx vitest run` to run the 99 TypeScript tests (SDK, keeper and web helpers).
+`npm test` needs Rust (`cargo`) for the contract tests. Without Rust, run `npx vitest run` to run the 106 TypeScript tests (SDK, keeper and web helpers).
 
 `scripts/e2e.ts` is the release gate. It creates a fresh testnet owner, sends 50 testnet USDC from the faucet reserve (the official issuer is not ours, so there is no mint), creates a vault, deposits XLM and USDC, creates a DCA buy (10 USDC -> XLM every 60 s, budget 10 USDC: exactly one run), lets the keeper fill it, checks the one-fill result (order completed, nothing left), cancels a separate long-interval DCA sell order (5 XLM, every 3600 s) that cannot be due or filled during the test, creates a buy-the-dip trigger, lets the keeper fill it, creates a limit sell trigger and lets the keeper fill it, creates a stop-loss trigger and lets the keeper fill it, then withdraws everything and asserts zero balances. Buy-direction demo orders use the 200 bps slip cap (the vault maximum) so the fill passes when the demo pool sits near the oracle floor after buys. A one-run DCA budget and the long-interval cancel order keep the test stable when the local e2e keeper and the public Railway keeper both work on the shared factory vault; the chain still rejects a second fill of the same run (`NotDue` / `OrderNotActive`). It does not move the shared USDC pools: XLM buys route to the concentrated demo pool and XLM sells route to the shared deep pool, and the vault enforces the oracle floor for every fill. It needs `KEEPER_SECRET`, `ADMIN_SECRET` and `DEPLOY_SECRET` in `.env`.
 

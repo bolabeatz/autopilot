@@ -1,5 +1,6 @@
 import "dotenv/config";
 import { evaluateMonitor, loadMonitorRows } from "../apps/web/lib/monitor.js";
+import { postAlert } from "../apps/web/lib/monitor-alert.js";
 import { openDb } from "../apps/keeper/src/db.js";
 
 /**
@@ -25,20 +26,8 @@ async function main(): Promise<void> {
   console.log(JSON.stringify(summary, null, 2));
 
   if (!summary.ok && process.env.ALERT_WEBHOOK_URL) {
-    try {
-      const res = await fetch(process.env.ALERT_WEBHOOK_URL, {
-        method: "POST",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({
-          text: `Autopilot monitor: ${summary.findings.length} finding(s), ${summary.missedFills} missed fill(s), ${summary.stuckPending} stuck pending`,
-          content: `Autopilot monitor: ${summary.findings.length} finding(s), ${summary.missedFills} missed fill(s), ${summary.stuckPending} stuck pending`,
-          summary,
-        }),
-      });
-      if (!res.ok) console.error(`alert webhook answered HTTP ${res.status}`);
-    } catch (err) {
-      console.error(`alert webhook failed: ${err instanceof Error ? err.message : String(err)}`);
-    }
+    const result = await postAlert(process.env.ALERT_WEBHOOK_URL, summary);
+    if (!result.ok) console.error(`alert webhook failed: ${result.error ?? result.status}`);
   }
 
   process.exit(summary.ok ? 0 : 1);
