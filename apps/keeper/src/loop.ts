@@ -1,14 +1,5 @@
 import type { AquariusQuote, OraclePrice, VaultConfig } from "@autopilot/sdk";
-import {
-  getActiveOrders,
-  getLastAttempt,
-  getLastPendingAttempt,
-  getOrdersByVault,
-  getVaults,
-  insertAttempt,
-  type Db,
-  type VaultRow,
-} from "./db.js";
+import type { Db, VaultRow } from "./db.js";
 import {
   checkTx,
   fetchOracle,
@@ -58,14 +49,14 @@ export async function tick(db: Db, chain: ChainCtx, opts: TickOptions = {}): Pro
   };
 
   // 1. Refresh tracked vaults from chain (best effort).
-  for (const vault of getVaults(db)) {
+  for (const vault of await db.getVaults()) {
     try {
       await refreshVault(db, chain, vault);
     } catch (err) {
       log(`sync failed for vault ${vault.contract_id}: ${shortError(err)}`);
     }
     try {
-      const firstOrderAt = earliestOrderAt(getOrdersByVault(db, vault.id));
+      const firstOrderAt = earliestOrderAt(await db.getOrdersByVault(vault.id));
       const added = await syncVaultHistory(db, chain, vault, { firstOrderAt });
       if (added > 0) log(`history: added ${added} filled attempt(s) from chain events`);
     } catch (err) {
@@ -74,7 +65,7 @@ export async function tick(db: Db, chain: ChainCtx, opts: TickOptions = {}): Pro
   }
 
   // 2. Pick candidates: active orders, oldest due first, cap 10 per tick.
-  const candidates = getActiveOrders(db).slice(0, opts.maxOrders ?? 10);
+  const candidates = (await db.getActiveOrders()).slice(0, opts.maxOrders ?? 10);
   const configs = new Map<string, VaultConfig>();
   const prices = new Map<string, OraclePrice | null>();
 
@@ -86,7 +77,7 @@ export async function tick(db: Db, chain: ChainCtx, opts: TickOptions = {}): Pro
     try {
       let config = configs.get(vaultContractId);
       if (!config) {
-        const vaultRow = getVaults(db).find((v) => v.contract_id === vaultContractId);
+        const vaultRow = (await db.getVaults()).find((v) => v.contract_id === vaultContractId);
         if (!vaultRow) continue;
         config = (await readVaultSnapshot(chain, vaultContractId)).config;
         configs.set(vaultContractId, config);
@@ -94,7 +85,7 @@ export async function tick(db: Db, chain: ChainCtx, opts: TickOptions = {}): Pro
       const xlmToken = config.xlm;
 
       // 3. One tx in flight per order: never resend while a pending hash is young.
-      const pending = getLastPendingAttempt(db, vaultDbId, order.id);
+      const pending = await db.getLastPendingAttempt(vaultDbId, order.id);
       if (pending && pending.tx_hash) {
         if (isPendingBlocking(pending.at, now)) {
           log(`order ${order.id}: pending ${pending.tx_hash} is recent; waiting`);
@@ -102,7 +93,7 @@ export async function tick(db: Db, chain: ChainCtx, opts: TickOptions = {}): Pro
         }
         const state = await checkTx(chain, pending.tx_hash);
         if (state === "SUCCESS") {
-          insertAttempt(db, {
+          await db.insertAttempt({
             vaultId: vaultDbId,
             onchainId: order.id,
             at: now,
@@ -117,7 +108,7 @@ export async function tick(db: Db, chain: ChainCtx, opts: TickOptions = {}): Pro
           continue;
         }
         if (state === "FAILED") {
-          insertAttempt(db, {
+          await db.insertAttempt({
             vaultId: vaultDbId,
             onchainId: order.id,
             at: now,
@@ -129,9 +120,9 @@ export async function tick(db: Db, chain: ChainCtx, opts: TickOptions = {}): Pro
           continue;
         }
         // Still not found after 60 s: record pending_timeout and do not resend this tick.
-        const last = getLastAttempt(db, vaultDbId, order.id);
+        const last = await db.getLastAttempt(vaultDbId, order.id);
         if (shouldRecordWaiting(last, "pending_timeout", now)) {
-          insertAttempt(db, {
+          await db.insertAttempt({
             vaultId: vaultDbId,
             onchainId: order.id,
             at: now,
@@ -167,14 +158,14 @@ export async function tick(db: Db, chain: ChainCtx, opts: TickOptions = {}): Pro
         log(`balance read failed: ${shortError(err)}`);
       }
 
-      const recordWaiting = (
+      const recordWaiting = async (
         reason: string,
         detail?: string,
         extra: { minOut?: bigint; txHash?: string } = {},
       ) => {
-        const last = getLastAttempt(db, vaultDbId, order.id);
+        const last = await db.getLastAttempt(vaultDbId, order.id);
         if (shouldRecordWaiting(last, reason, now)) {
-          insertAttempt(db, {
+          await db.insertAttempt({
             vaultId: vaultDbId,
             onchainId: order.id,
             at: now,
@@ -210,13 +201,13 @@ export async function tick(db: Db, chain: ChainCtx, opts: TickOptions = {}): Pro
         continue;
       }
       if (pre.action === "skip" && pre.reason !== "no_route") {
-        recordWaiting(pre.reason, pre.detail);
+        await recordWaiting(pre.reason, pre.detail);
         summary.waiting += 1;
         continue;
       }
       if (pre.action !== "skip") {
         // Should not happen with quote: null, but keep fail-closed.
-        recordWaiting("rpc_error", "unexpected pre-decision");
+        await recordWaiting("rpc_error", "unexpected pre-decision");
         summary.waiting += 1;
         continue;
       }
@@ -226,7 +217,7 @@ export async function tick(db: Db, chain: ChainCtx, opts: TickOptions = {}): Pro
       try {
         quote = await fetchQuote(chain, order.tokenIn, order.tokenOut, order.amountIn);
       } catch (err) {
-        recordWaiting("rpc_error", shortError(err));
+        await recordWaiting("rpc_error", shortError(err));
         summary.waiting += 1;
         continue;
       }
@@ -244,14 +235,14 @@ export async function tick(db: Db, chain: ChainCtx, opts: TickOptions = {}): Pro
       });
       if (decision.action !== "execute") {
         if (decision.action === "skip") {
-          recordWaiting(decision.reason, decision.detail);
+          await recordWaiting(decision.reason, decision.detail);
           summary.waiting += 1;
         }
         continue;
       }
 
       if (opts.dryRun) {
-        recordWaiting("dry_run", `would execute with min_out ${decision.minOut}`, {
+        await recordWaiting("dry_run", `would execute with min_out ${decision.minOut}`, {
           minOut: decision.minOut,
         });
         summary.waiting += 1;
@@ -274,13 +265,13 @@ export async function tick(db: Db, chain: ChainCtx, opts: TickOptions = {}): Pro
         const reason = /simulation|HostError|prepare|restore/i.test(detail)
           ? "simulation_failed"
           : "send_failed";
-        recordWaiting(reason, detail, { minOut: decision.minOut });
+        await recordWaiting(reason, detail, { minOut: decision.minOut });
         summary.waiting += 1;
         continue;
       }
 
       if (result.status === "SUCCESS") {
-        insertAttempt(db, {
+        await db.insertAttempt({
           vaultId: vaultDbId,
           onchainId: order.id,
           at: now,
@@ -298,7 +289,7 @@ export async function tick(db: Db, chain: ChainCtx, opts: TickOptions = {}): Pro
           contract_id: vaultContractId,
         } as VaultRow);
       } else if (result.status === "FAILED") {
-        insertAttempt(db, {
+        await db.insertAttempt({
           vaultId: vaultDbId,
           onchainId: order.id,
           at: now,
@@ -312,7 +303,7 @@ export async function tick(db: Db, chain: ChainCtx, opts: TickOptions = {}): Pro
         summary.failed += 1;
         log(`order ${order.id}: failed in ${result.hash}`);
       } else {
-        insertAttempt(db, {
+        await db.insertAttempt({
           vaultId: vaultDbId,
           onchainId: order.id,
           at: now,
@@ -327,9 +318,9 @@ export async function tick(db: Db, chain: ChainCtx, opts: TickOptions = {}): Pro
       }
     } catch (err) {
       log(`order ${order.id}: tick error: ${shortError(err)}`);
-      const last = getLastAttempt(db, vaultDbId, order.id);
+      const last = await db.getLastAttempt(vaultDbId, order.id);
       if (shouldRecordWaiting(last, "rpc_error", now)) {
-        insertAttempt(db, {
+        await db.insertAttempt({
           vaultId: vaultDbId,
           onchainId: order.id,
           at: now,

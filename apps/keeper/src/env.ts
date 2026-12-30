@@ -2,6 +2,19 @@ import "dotenv/config";
 import { z } from "zod";
 import { DEFAULT_AQUARIUS_API_URL, DEFAULT_RPC_URL, TESTNET_PASSPHRASE } from "@autopilot/sdk";
 
+const databaseUrl = z.preprocess(
+  (value) => {
+    if (typeof value !== "string") return value;
+    const trimmed = value.trim();
+    return trimmed === "" ? undefined : trimmed;
+  },
+  z
+    .string()
+    .url()
+    .refine((value) => /^postgres(ql)?:\/\//.test(value), "DATABASE_URL must start with postgres:// or postgresql://")
+    .optional(),
+);
+
 const schema = z.object({
   RPC_URL: z.string().url().default(DEFAULT_RPC_URL),
   AQUARIUS_API_URL: z.string().url().default(DEFAULT_AQUARIUS_API_URL),
@@ -10,6 +23,7 @@ const schema = z.object({
   KEEPER_DRY_RUN: z.coerce.number().int().min(0).max(1).default(0),
   DEMO_MAX_ORDER_XLM: z.coerce.number().int().min(0).default(1000),
   DATA_DIR: z.string().default("./data"),
+  DATABASE_URL: databaseUrl,
   NETWORK_PASSPHRASE: z.string().default(TESTNET_PASSPHRASE),
 });
 

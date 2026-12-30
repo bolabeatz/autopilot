@@ -7,7 +7,6 @@ import {
   simulateView,
   TESTNET_PASSPHRASE,
 } from "@autopilot/sdk";
-import { getKv, setKv } from "@autopilot/keeper/db";
 import { errorMessage, getDb, getDeployment, getServer, keeperSecret, readSource } from "./server";
 
 export interface HealthCheck {
@@ -138,9 +137,11 @@ export async function runHealthChecks(): Promise<HealthResult> {
   }
 
   try {
-    const db = getDb();
-    setKv(db, "doctor:web", String(Date.now()));
-    add("db writable", getKv(db, "doctor:web") !== null, "data/autopilot.db is writable");
+    const db = await getDb();
+    await db.setKv("doctor:web", String(Date.now()));
+    const writable = (await db.getKv("doctor:web")) !== null;
+    const target = db.backend === "postgres" ? "shared Postgres database" : "data/autopilot.db";
+    add("db writable", writable, `${target} is writable`);
   } catch (err) {
     add("db writable", false, errorMessage(err));
   }

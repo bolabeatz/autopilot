@@ -11,6 +11,7 @@ dist/
 .agents/
 .claude/
 .cloud-attachments/
+.local-drafts/
 skills-lock.json
 contracts/*/test_snapshots/
 test_snapshots/

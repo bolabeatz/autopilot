@@ -37,7 +37,7 @@ import {
   type Deployment,
   type Order,
 } from "@autopilot/sdk";
-import { getActiveOrders, getLastAttempt, getOkAttempt, openDb, upsertVault } from "../apps/keeper/src/db.js";
+import { openStore } from "../apps/keeper/src/db.js";
 import { createChainCtx, readVaultSnapshot } from "../apps/keeper/src/chain.js";
 import { tick } from "../apps/keeper/src/loop.js";
 
@@ -220,8 +220,11 @@ async function main(): Promise<void> {
   await evidence(new Date().toISOString().slice(0, 10), vaultRes.ledger, vaultRes.hash, `factory created vault ${vault}`);
   log(`vault: ${vault}`);
 
-  const db = openDb(DATA_DIR);
-  const vaultRow = upsertVault(db, {
+  const db = await openStore({
+    dataDir: DATA_DIR,
+    databaseUrl: process.env.DATABASE_URL?.trim() || undefined,
+  });
+  const vaultRow = await db.upsertVault({
     contractId: vault,
     owner: owner.publicKey(),
     now: Math.floor(Date.now() / 1000),
@@ -360,14 +363,14 @@ async function main(): Promise<void> {
       // Any successful fill for this order counts: the local keeper or the public Railway
       // keeper (its fill is imported from chain events with the event time, which can be
       // older than a later local waiting row, so check for an ok row directly).
-      const ok = getOkAttempt(db, vaultRow.id, dcaId);
+      const ok = await db.getOkAttempt(vaultRow.id, dcaId);
       if (ok && ok.tx_hash) return ok;
       const onChain = await getOrder(server, NETWORK_PASSPHRASE, keeper.publicKey(), vault, dcaId);
       if (onChain.status === "completed") {
         const txHash = await findFillTx(dcaId, dcaRes.ledger);
         if (txHash) return { tx_hash: txHash };
       }
-      const last = getLastAttempt(db, vaultRow.id, dcaId);
+      const last = await db.getLastAttempt(vaultRow.id, dcaId);
       if (last && last.result === "failed") {
         if (isAnotherKeeperWon(last.reason)) return null;
         throw new Error(`keeper attempt failed: ${last.reason ?? "unknown"}`);
@@ -464,14 +467,14 @@ async function main(): Promise<void> {
         maxOrderXlm: 20,
         log: (line) => log(`keeper: ${line}`),
       });
-      const ok = getOkAttempt(db, vaultRow.id, triggerId);
+      const ok = await db.getOkAttempt(vaultRow.id, triggerId);
       if (ok && ok.tx_hash) return ok;
       const onChain = await getOrder(server, NETWORK_PASSPHRASE, keeper.publicKey(), vault, triggerId);
       if (onChain.status === "completed") {
         const txHash = await findFillTx(triggerId, triggerRes.ledger);
         if (txHash) return { tx_hash: txHash };
       }
-      const last = getLastAttempt(db, vaultRow.id, triggerId);
+      const last = await db.getLastAttempt(vaultRow.id, triggerId);
       if (last && last.result === "failed") {
         if (isAnotherKeeperWon(last.reason)) return null;
         throw new Error(`keeper trigger failed: ${last.reason ?? "unknown"}`);
@@ -527,14 +530,14 @@ async function main(): Promise<void> {
           maxOrderXlm: 20,
           log: (line) => log(`keeper: ${line}`),
         });
-        const ok = getOkAttempt(db, vaultRow.id, id);
+        const ok = await db.getOkAttempt(vaultRow.id, id);
         if (ok && ok.tx_hash) return ok;
         const onChain = await getOrder(server, NETWORK_PASSPHRASE, keeper.publicKey(), vault, id);
         if (onChain.status === "completed") {
           const txHash = await findFillTx(id, res.ledger);
           if (txHash) return { tx_hash: txHash };
         }
-        const last = getLastAttempt(db, vaultRow.id, id);
+        const last = await db.getLastAttempt(vaultRow.id, id);
         if (last && last.result === "failed") {
           if (isAnotherKeeperWon(last.reason)) return null;
           throw new Error(`keeper ${kind} failed: ${last.reason ?? "unknown"}`);
@@ -584,8 +587,8 @@ async function main(): Promise<void> {
   // active candidates are now empty.
   const orders: Order[] = await listOrders(server, NETWORK_PASSPHRASE, keeper.publicKey(), vault);
   log(`orders on chain: ${orders.map((o) => `#${o.id}:${o.kind}:${o.status}`).join(", ")}`);
-  log(`active candidates in DB: ${getActiveOrders(db).length}`);
-  db.close();
+  log(`active candidates in DB: ${(await db.getActiveOrders()).length}`);
+  await db.close();
 
   // Quote sanity for docs: 10 XLM -> USDC through the Aquarius router.
   const q = await getAquariusQuote(deployment.xlm, deployment.quoteAsset.sac, 10n * XLM);

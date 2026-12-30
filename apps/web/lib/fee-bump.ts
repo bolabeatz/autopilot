@@ -69,7 +69,7 @@ const VAULT_METHODS = new Set([
 export interface FeeBumpPolicy {
   factory: string;
   /** Return the cached owner of a vault contract, or null when it is not a known vault. */
-  vaultOwner: (contractId: string) => string | null;
+  vaultOwner: (contractId: string) => string | null | Promise<string | null>;
 }
 
 export type FeeBumpPolicyResult =
@@ -94,7 +94,10 @@ export function feeBumpOuterFee(tx: Transaction): bigint {
  * Allow only the single contract calls that /api/tx/build builds for the app, from
  * the owner of a known vault (or factory.create_vault), with an outer fee under the cap.
  */
-export function checkFeeBumpPolicy(tx: Transaction, policy: FeeBumpPolicy): FeeBumpPolicyResult {
+export async function checkFeeBumpPolicy(
+  tx: Transaction,
+  policy: FeeBumpPolicy,
+): Promise<FeeBumpPolicyResult> {
   if (tx.operations.length !== 1) {
     return { ok: false, reason: "the fee sponsor allows exactly one operation" };
   }
@@ -121,7 +124,7 @@ export function checkFeeBumpPolicy(tx: Transaction, policy: FeeBumpPolicy): FeeB
     if (!VAULT_METHODS.has(method)) {
       return { ok: false, reason: "this contract call is not covered by the fee sponsor" };
     }
-    const owner = policy.vaultOwner(contractId);
+    const owner = await policy.vaultOwner(contractId);
     if (!owner || owner !== tx.source) {
       return { ok: false, reason: "only the vault owner can use the fee sponsor for this vault" };
     }

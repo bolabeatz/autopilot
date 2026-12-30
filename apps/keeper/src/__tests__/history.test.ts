@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { nativeToScVal } from "@stellar/stellar-sdk";
 import { describe, expect, it } from "vitest";
 import type { DecodedEvent } from "@autopilot/sdk";
-import { getKv, openDb, upsertVault } from "../db.js";
+import { openStore } from "../db.js";
 import type { ChainCtx } from "../chain.js";
 import {
   RESCAN_OVERLAP_LEDGERS,
@@ -101,8 +101,8 @@ describe("syncVaultHistory late events", () => {
   it("finds a fill the RPC returns after the cursor passed its ledger, once", async () => {
     const dir = mkdtempSync(join(tmpdir(), "autopilot-history-"));
     try {
-      const db = openDb(dir);
-      const row = upsertVault(db, { contractId: "CVAULT", owner: "GOWNER", now: 1_000 });
+      const db = await openStore({ dataDir: dir });
+      const row = await db.upsertVault({ contractId: "CVAULT", owner: "GOWNER", now: 1_000 });
       const vault = { id: row.id, contract_id: "CVAULT", created_at: 1_000 };
       const calls: Array<{ start: number; end: number }> = [];
       let latest = 5_000;
@@ -119,7 +119,7 @@ describe("syncVaultHistory late events", () => {
 
       // First tick: the fill at ledger 5,000 is not indexed yet. The cursor reaches 5,000.
       expect(await syncVaultHistory(db, chain, vault, { now: () => 1_500 })).toBe(0);
-      expect(getKv(db, "history_ledger:CVAULT")).toBe("5000");
+      expect(await db.getKv("history_ledger:CVAULT")).toBe("5000");
 
       // Second tick: the RPC now returns the ledger-5,000 event. The re-scan overlaps the cursor.
       latest = 5_005;
@@ -127,22 +127,18 @@ describe("syncVaultHistory late events", () => {
       expect(await syncVaultHistory(db, chain, vault, { now: () => 1_500 })).toBe(1);
       expect(calls[1]?.start).toBe(5_000 + 1 - RESCAN_OVERLAP_LEDGERS);
       expect(calls[1]?.end).toBe(5_005);
-      const rows = db
-        .prepare("SELECT onchain_id, result, tx_hash FROM attempts WHERE vault_id = ?")
-        .all(vault.id);
+      const rows = (await db.getAttemptsByVault(vault.id)).map((r) => ({
+        onchain_id: r.onchain_id,
+        result: r.result,
+        tx_hash: r.tx_hash,
+      }));
       expect(rows).toEqual([{ onchain_id: 1, result: "ok", tx_hash: txHash }]);
 
       // Third tick: the same event is re-scanned but not added again.
       latest = 5_010;
       expect(await syncVaultHistory(db, chain, vault, { now: () => 1_500 })).toBe(0);
-      expect(
-        (
-          db.prepare("SELECT COUNT(*) AS n FROM attempts WHERE vault_id = ?").get(vault.id) as {
-            n: number;
-          }
-        ).n,
-      ).toBe(1);
-      db.close();
+      expect((await db.getAttemptsByVault(vault.id)).length).toBe(1);
+      await db.close();
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }

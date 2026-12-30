@@ -9,7 +9,7 @@ The vault contract has an open `execute` path. Any funded Stellar testnet accoun
 - Node.js `22.12+` and this repo.
 - Your own Stellar testnet account (`S...` secret) funded with XLM (at least 5 XLM for network fees and the account reserve).
 - A testnet USDC trustline on your keeper account, so it can receive fees from sell-XLM orders. The keeper fee for buy orders is paid in XLM.
-- A separate `DATA_DIR` (the keeper keeps a local SQLite cache; it does not need ours).
+- A separate `DATA_DIR` (the keeper keeps a local SQLite cache by default; it does not need ours). Alternatively set `DATABASE_URL` to point to your own Postgres database; `DATA_DIR` is ignored then.
 
 ## Steps
 
@@ -36,7 +36,7 @@ Check your keeper account has a testnet USDC trustline for the official testnet 
 
 ## Monitor your keeper
 
-Run the monitor against the same `DATA_DIR`:
+Run the monitor against the same store (`DATA_DIR` for SQLite, or the same `DATABASE_URL` for Postgres):
 
 ```bash
 DATA_DIR=./data-keeper2 npm run monitor

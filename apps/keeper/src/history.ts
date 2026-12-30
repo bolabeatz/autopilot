@@ -1,14 +1,14 @@
 import { decodeEvent, type DecodedEvent } from "@autopilot/sdk";
 import type { Db, VaultRow } from "./db.js";
-import { getKv, hasOkAttempt, insertAttempt, setKv } from "./db.js";
 import type { ChainCtx } from "./chain.js";
 
 /**
  * Keeper history rebuilt from chain events.
  *
  * Every fill emits `order_executed` from the vault. Reading those events means
- * the attempts table survives a cold start or a lost SQLite file: the chain is
- * the source of truth, SQLite is only a cache. Waiting/failed rows stay local.
+ * the attempts table survives a cold start or a lost cache store: the chain is
+ * the source of truth, the store is only a cache. Waiting/failed rows stay local
+ * to the cache store.
  */
 
 /** Stellar testnet RPC scans at most about 10k ledgers from `startLedger` per call. */
@@ -107,7 +107,7 @@ export async function syncVaultHistory(
   const latest = await chain.server.getLatestLedger();
   const latestSeq = latest.sequence;
   const key = `history_ledger:${vault.contract_id}`;
-  const stored = Number(getKv(db, key) ?? "0");
+  const stored = Number((await db.getKv(key)) ?? "0");
   const windowStart = Math.max(1, latestSeq - HISTORY_WINDOW_LEDGERS);
   // On a cold start, do not scan ledgers from before the vault had any orders.
   // vault.created_at is the cache insert time, which can be much later than the
@@ -142,8 +142,7 @@ export async function syncVaultHistory(
       const dedupe = `${row.onchainId}:${row.txHash}`;
       if (seen.has(dedupe)) continue;
       seen.add(dedupe);
-      if (hasOkAttempt(db, vault.id, row.txHash)) continue;
-      insertAttempt(db, {
+      const inserted = await db.insertAttempt({
         vaultId: vault.id,
         onchainId: row.onchainId,
         at: row.at,
@@ -154,11 +153,11 @@ export async function syncVaultHistory(
         minOut: row.minOut,
         oraclePrice: row.oraclePrice,
       });
-      added += 1;
+      if (inserted) added += 1;
     }
     scans += 1;
     start = end + 1;
-    setKv(db, key, String(end));
+    await db.setKv(key, String(end));
   }
   return added;
 }

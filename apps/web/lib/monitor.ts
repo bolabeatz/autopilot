@@ -1,10 +1,4 @@
-import {
-  getActiveOrders,
-  getLastAttempt,
-  getOkAttempt,
-  type AttemptResult,
-  type Db,
-} from "@autopilot/keeper/db";
+import type { AttemptResult, Db } from "@autopilot/keeper/db";
 
 /** Default grace after a DCA run time before the run counts as a missed fill. */
 export const DEFAULT_MISSED_GRACE_SECS = 120;
@@ -155,24 +149,29 @@ export function evaluateMonitor(
 }
 
 /** Load active cached orders with their latest attempt and latest ok fill. */
-export function loadMonitorRows(db: Db): MonitorOrderRow[] {
-  return getActiveOrders(db).map(({ vaultContractId, vaultDbId, order }) => {
-    const last = getLastAttempt(db, vaultDbId, order.id);
-    const ok = getOkAttempt(db, vaultDbId, order.id);
-    return {
-      vault: vaultContractId,
-      orderId: order.id,
-      kind: order.kind,
-      status: order.status,
-      nextRunAt: order.nextRunAt,
-      remainingIn: order.remainingIn,
-      amountIn: order.amountIn,
-      intervalSecs: order.intervalSecs,
-      expiresAt: order.expiresAt,
-      lastAttemptAt: last?.at ?? null,
-      lastAttemptResult: last?.result ?? null,
-      lastAttemptReason: last?.reason ?? null,
-      lastOkAt: ok?.at ?? null,
-    };
-  });
+export async function loadMonitorRows(db: Db): Promise<MonitorOrderRow[]> {
+  const candidates = await db.getActiveOrders();
+  return Promise.all(
+    candidates.map(async ({ vaultContractId, vaultDbId, order }) => {
+      const [last, ok] = await Promise.all([
+        db.getLastAttempt(vaultDbId, order.id),
+        db.getOkAttempt(vaultDbId, order.id),
+      ]);
+      return {
+        vault: vaultContractId,
+        orderId: order.id,
+        kind: order.kind,
+        status: order.status,
+        nextRunAt: order.nextRunAt,
+        remainingIn: order.remainingIn,
+        amountIn: order.amountIn,
+        intervalSecs: order.intervalSecs,
+        expiresAt: order.expiresAt,
+        lastAttemptAt: last?.at ?? null,
+        lastAttemptResult: last?.result ?? null,
+        lastAttemptReason: last?.reason ?? null,
+        lastOkAt: ok?.at ?? null,
+      };
+    }),
+  );
 }

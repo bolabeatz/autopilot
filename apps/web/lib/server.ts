@@ -9,7 +9,7 @@ import {
   TESTNET_PASSPHRASE,
   type Deployment,
 } from "@autopilot/sdk";
-import { openDb, type Db } from "@autopilot/keeper/db";
+import { openStore, type Store } from "@autopilot/keeper/db";
 import type { ChainCtx } from "@autopilot/keeper/chain";
 
 /**
@@ -69,7 +69,7 @@ export function deploySecret(): string | null {
 }
 
 interface Cache {
-  db?: Db;
+  db?: Promise<Store>;
   server?: { url: string; server: rpc.Server };
 }
 
@@ -84,10 +84,16 @@ export function getServer(deployment: Deployment): rpc.Server {
   return store.server.server;
 }
 
-export function getDb(): Db {
+/** Shared Postgres when DATABASE_URL is set, else local SQLite. Throws when a set DATABASE_URL is down. */
+export async function getDb(): Promise<Store> {
   const store = cache.__autopilotWeb!;
   if (!store.db) {
-    store.db = openDb(dataDir());
+    const databaseUrl = process.env.DATABASE_URL?.trim() || undefined;
+    const opening = openStore({ dataDir: dataDir(), databaseUrl });
+    store.db = opening;
+    opening.catch(() => {
+      if (store.db === opening) store.db = undefined;
+    });
   }
   return store.db;
 }

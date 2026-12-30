@@ -14,7 +14,7 @@ import {
   TESTNET_PASSPHRASE,
   type Deployment,
 } from "@autopilot/sdk";
-import { getKv, openDb, setKv } from "../apps/keeper/src/db.js";
+import { openStore } from "../apps/keeper/src/db.js";
 
 interface Check {
   name: string;
@@ -258,11 +258,18 @@ async function main(): Promise<void> {
 
   // 7. DB writable.
   try {
-    const db = openDb(process.env.DATA_DIR ?? "./data");
-    setKv(db, "doctor", String(Date.now()));
-    const v = getKv(db, "doctor");
-    db.close();
-    add("db writable", v !== null, "data/autopilot.db is writable");
+    const db = await openStore({
+      dataDir: process.env.DATA_DIR ?? "./data",
+      databaseUrl: process.env.DATABASE_URL?.trim() || undefined,
+    });
+    try {
+      await db.setKv("doctor", String(Date.now()));
+      const v = await db.getKv("doctor");
+      const target = db.backend === "postgres" ? "shared Postgres database" : "data/autopilot.db";
+      add("db writable", v !== null, `${target} is writable`);
+    } finally {
+      await db.close();
+    }
   } catch (err) {
     add("db writable", false, err instanceof Error ? err.message.slice(0, 100) : "DB error");
   }

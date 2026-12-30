@@ -1,6 +1,5 @@
 import { z } from "zod";
 import { Transaction, TransactionBuilder, scValToNative, type FeeBumpTransaction } from "@stellar/stellar-sdk";
-import { getVaultByContractId, upsertVault } from "@autopilot/keeper/db";
 import {
   checkFeeBumpPolicy,
   checkSponsorQuota,
@@ -66,9 +65,10 @@ export async function POST(req: Request) {
 
     let submitTx: Transaction | FeeBumpTransaction = decoded;
     if (needsFeeBump(decoded)) {
-      const allowed = checkFeeBumpPolicy(decoded, {
+      const db = await getDb();
+      const allowed = await checkFeeBumpPolicy(decoded, {
         factory: deployment.factory,
-        vaultOwner: (contractId) => getVaultByContractId(getDb(), contractId)?.owner ?? null,
+        vaultOwner: async (contractId) => (await db.getVaultByContractId(contractId))?.owner ?? null,
       });
       if (!allowed.ok) {
         return Response.json({ error: `fee bump rejected: ${allowed.reason}` }, { status: 400 });
@@ -120,7 +120,8 @@ export async function POST(req: Request) {
     ) {
       // factory.create_vault returned the new vault address: cache it for the owner.
       vault = returnValue;
-      upsertVault(getDb(), { contractId: vault, owner: decoded.source, now: nowSecs() });
+      const db = await getDb();
+      await db.upsertVault({ contractId: vault, owner: decoded.source, now: nowSecs() });
     }
     return Response.json({ hash: sent.hash, status: "SUCCESS", vault });
   } catch (err) {

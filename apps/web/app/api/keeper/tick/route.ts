@@ -41,7 +41,7 @@ export async function POST(req: Request) {
       return Response.json({ error: "KEEPER_SECRET is not set in .env" }, { status: 400 });
     }
     const deployment = getDeployment();
-    const db = getDb();
+    const db = await getDb();
     const chain = createChainCtx({
       rpcUrl: deployment.rpcUrl,
       aquariusUrl: aquariusUrl(),

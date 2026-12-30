@@ -1,6 +1,6 @@
 import { loadDeployment } from "@autopilot/sdk";
 import { loadEnv } from "./env.js";
-import { openDb } from "./db.js";
+import { openStore } from "./db.js";
 import { createChainCtx } from "./chain.js";
 import { tick } from "./loop.js";
 import { discoverVaults } from "./sync.js";
@@ -8,7 +8,10 @@ import { discoverVaults } from "./sync.js";
 async function main(): Promise<void> {
   const env = loadEnv();
   const deployment = loadDeployment();
-  const db = openDb(env.DATA_DIR);
+  const db = await openStore({ dataDir: env.DATA_DIR, databaseUrl: env.DATABASE_URL });
+  console.log(
+    `[keeper] store: ${db.backend === "postgres" ? "shared Postgres (DATABASE_URL)" : "local SQLite (DATA_DIR)"}`,
+  );
   const chain = createChainCtx({
     rpcUrl: env.RPC_URL,
     aquariusUrl: env.AQUARIUS_API_URL,
@@ -50,13 +53,13 @@ async function main(): Promise<void> {
   await runTick();
   const timer = setInterval(() => void runTick(), env.KEEPER_INTERVAL_MS);
 
-  const stop = () => {
+  const stop = async () => {
     clearInterval(timer);
-    db.close();
+    await db.close().catch(() => {});
     process.exit(0);
   };
-  process.on("SIGINT", stop);
-  process.on("SIGTERM", stop);
+  process.on("SIGINT", () => void stop());
+  process.on("SIGTERM", () => void stop());
 }
 
 main().catch((err) => {

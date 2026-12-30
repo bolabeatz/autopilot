@@ -10,28 +10,78 @@ Railway is the main public host since 2026-12-28. It runs current `main` code an
   - Start command: `npm run start -w web`
   - Domain: https://autopilot-stellar.up.railway.app (target port 3000). The earlier assigned domain `web-production-8b170dbf.up.railway.app` was renamed and now answers 404. `autopilot.up.railway.app` is not available: another Railway app already uses it.
   - Health check: HTTP `/api/health`
-  - Variables: `KEEPER_SECRET`, `ADMIN_SECRET`, `DEPLOY_SECRET`, `DATA_DIR=/data`, `DEMO_MAX_ORDER_XLM=1000`, `NEXT_PUBLIC_SITE_URL=https://autopilot-stellar.up.railway.app`, `PORT=3000`
+  - Variables: `KEEPER_SECRET`, `ADMIN_SECRET`, `DEPLOY_SECRET`, `DATA_DIR=/data`, `DEMO_MAX_ORDER_XLM=1000`, `NEXT_PUBLIC_SITE_URL=https://autopilot-stellar.up.railway.app`, `PORT=3000`, `DATABASE_URL` (Railway variable reference to `${{Postgres.DATABASE_URL}}`; secret, never in the repo).
   - Optional monitor variables: `ALERT_WEBHOOK_URL` (secret; set in Railway variables only, never in the repo), `MONITOR_SCHEDULE` (on by default on Railway; `0` = off), `MONITOR_INTERVAL_MS` (default 900000 = 15 min), `MONITOR_INITIAL_DELAY_MS` (default 15000 = 15 s), `MONITOR_GRACE_SECS` (120), `MONITOR_PENDING_TIMEOUT_SECS` (300), `MONITOR_STALE_KEEPER_SECS` (900)
   - Volume: `web-volume` (`40bbd41c-9b34-4a89-8d71-568516bd320d`), mount path `/data`
 - Service `keeper` (`474a7c83-a149-4ecf-8de3-3c7eda5644ed`):
   - Build command: `echo no build for keeper`
   - Start command: `npm run keeper`
-  - Variables: `KEEPER_SECRET`, `KEEPER_INTERVAL_MS=15000`, `KEEPER_DRY_RUN=0`, `DEMO_MAX_ORDER_XLM=1000`, `DATA_DIR=/data`
+  - Variables: `KEEPER_SECRET`, `KEEPER_INTERVAL_MS=15000`, `KEEPER_DRY_RUN=0`, `DEMO_MAX_ORDER_XLM=1000`, `DATA_DIR=/data`, `DATABASE_URL` (Railway variable reference to `${{Postgres.DATABASE_URL}}`; secret, never in the repo).
   - Volume: `keeper-volume` (`01288ee4-faed-41ab-8688-c03fa7102542`), mount path `/data`
+- Service `Postgres` (`695fbe27-f5f5-420f-932d-e5fe9e026ecc`):
+  - Source image: `postgres:17-alpine`
+  - Deployment: `453a3778-959b-4c78-a661-175ea209d402` (SUCCESS, 2026-12-30T10:23:11Z)
+  - Variables: `POSTGRES_USER=postgres`, `POSTGRES_DB=autopilot`, `PGDATA=/var/lib/postgresql/data/pgdata`, `POSTGRES_PASSWORD` (generated secret, stored only in Railway), `DATABASE_URL` (composed from those values and `RAILWAY_PRIVATE_DOMAIN`; resolves to `postgres.railway.internal:5432`, database `autopilot`)
+  - Volume: `postgres-volume` (`c2d9aa22-e2a7-432d-99d3-4e023d22f721`), mount path `/var/lib/postgresql/data`, region `iad`; no public domain
 - The testnet-only secrets were copied from the local `.env` file (the same values as Netlify production). They live only in Railway service variables, not in the repo. `DEMO_ENDPOINTS` is not set, so the demo faucet and "Run keeper now" stay off.
 
 ## Notes
 
 - Railway injects `PORT` and probes the health check on that port. The web start script listens on port 3000 (`next start -H 0.0.0.0 -p 3000`), so the `web` service sets `PORT=3000`. Without it, Railway probed port 8080, the deploy stayed in DEPLOYING, and the domain answered 404 "Application not found".
-- `.railwayignore` keeps local artifacts (`.env*`, `node_modules`, `.next`, `.netlify`, `.agents`, `.claude`, `.cloud-attachments`, `skills-lock.json`, `data`, `target`) out of the upload. The first upload without it was 270 MB and the upload endpoint answered HTTP 413.
+- `.railwayignore` keeps local artifacts (`.env*`, `node_modules`, `.next`, `.netlify`, `.agents`, `.claude`, `.cloud-attachments`, `.local-drafts`, `skills-lock.json`, `data`, `target`) out of the upload. The first upload without it was 270 MB and the upload endpoint answered HTTP 413.
 - Railway does not run Netlify scheduled functions. The `keeper` service is the public keeper and runs every 15 s. Commit `2c0029d` makes the standalone keeper call `discoverVaults` from the factory before each tick: a fresh SQLite cache has no vaults, and the old keeper loop only refreshed vaults that were already in the cache.
-- SQLite now lives on a persistent volume at `/data` inside each service (`DATA_DIR=/data`, checked via `RAILWAY_VOLUME_MOUNT_PATH=/data` on the web service). `web` and `keeper` still keep separate SQLite files (they do not share one database). Waiting and failed rows survive redeploys on each service; filled attempts are also rebuilt from `order_executed` chain events on dashboard load and tick. Before 2026-12-29 the cache lived in `/tmp/autopilot-data`, so waiting/failed rows could be lost on redeploy.
-- Missed-fill monitor schedule: `apps/web/instrumentation.ts` starts the monitor in the web server process when Next starts. On Railway (`RAILWAY_ENVIRONMENT` is set) it runs by default: first check 15 s after start, then every 15 min. Each check reads the web service SQLite cache, logs `[monitor] check: ...`, and when an error finding exists (missed fill, stuck pending tx, stale keeper) it POSTs the summary to `ALERT_WEBHOOK_URL` (payload has `text`, `content` and `summary`). If `ALERT_WEBHOOK_URL` is not set it logs `[monitor] alert not sent: ALERT_WEBHOOK_URL is not set`. The webhook URL is never logged and is not stored in the repo. `/api/monitor` runs the same check on demand (HTTP 503 on error findings).
+- Old SQLite caches remain on persistent volumes at `/data` inside each service (`DATA_DIR=/data`, checked via `RAILWAY_VOLUME_MOUNT_PATH=/data` on the web service). Since the shared Postgres rollout on 2026-12-30, both services use the one shared Postgres database instead; the SQLite files stay as the rollback fallback and still hold the waiting/failed rows from before rollout. Filled attempts are rebuilt from `order_executed` chain events on dashboard load and tick. Before 2026-12-29 the cache lived in `/tmp/autopilot-data`, so waiting/failed rows could be lost on redeploy.
+- Missed-fill monitor schedule: `apps/web/instrumentation.ts` starts the monitor in the web server process when Next starts. On Railway (`RAILWAY_ENVIRONMENT` is set) it runs by default: first check 15 s after start, then every 15 min. Each check reads the shared Postgres cache store, logs `[monitor] check: ...`, and when an error finding exists (missed fill, stuck pending tx, stale keeper) it POSTs the summary to `ALERT_WEBHOOK_URL` (payload has `text`, `content` and `summary`). If `ALERT_WEBHOOK_URL` is not set it logs `[monitor] alert not sent: ALERT_WEBHOOK_URL is not set`. The webhook URL is never logged and is not stored in the repo. `/api/monitor` runs the same check on demand (HTTP 503 on error findings).
 - Deploys upload the current local tree (like `railway up`), not a GitHub hook. To deploy commit `X`:
   - `RAILWAY_TOKEN=<project token> npx @railway/cli up --service web --detach`
   - `RAILWAY_TOKEN=<project token> npx @railway/cli up --service keeper --detach`
   - Make a project token in Railway → Project → Settings → Tokens (or `projectTokenCreate` in the GraphQL API).
 - Token for automation: `RAILWAY_API_TOKEN` (account token, Freebuff project secret) creates the project, services, variables and domains through the Railway GraphQL API (`https://backboard.railway.com/graphql/v2`). The CLI `railway link` answered `Unauthorized` with this account token; the CLI deploys used a project token instead. Temporary project tokens created for a deploy are deleted after use.
+
+## Shared database (provisioned and rolled out 2026-12-30)
+
+One shared Postgres database now serves `web` and `keeper`, with SQLite as the local fallback. The `Postgres` service is in the `production` environment in region `iad`; `web` and `keeper` both set `DATABASE_URL` to the Railway reference `${{Postgres.DATABASE_URL}}`. Keeper was rolled out first, then web. The shared database started empty and was filled from the factory and chain events.
+
+What the store does:
+
+- `openStore` (`apps/keeper/src/db.ts`) picks Postgres when `DATABASE_URL` is set and SQLite in `DATA_DIR` when it is unset or empty. The interface is async and both backends have the same methods and behavior.
+- If `DATABASE_URL` is set and the database cannot be reached or set up, `openStore` throws. The keeper exits at startup; web data requests return errors and `/api/health` reports `db writable` as false. There is no fallback to SQLite while `DATABASE_URL` is set.
+- Both services create the schema under a Postgres transaction advisory lock (`pg_advisory_xact_lock`), so starting together is safe. The shared database starts empty: there is no migration of rows from either SQLite file. The chain is the source of truth, so the keeper rediscovers vaults from the factory and rebuilds fills from `order_executed` chain events.
+- New shared schema stores `vaults`, `orders`, `attempts` and `kv`. The unused `prices` table is not created (an old SQLite file may still have it; the code ignores it).
+- A partial unique index `idx_attempts_ok_tx` on `attempts(vault_id, tx_hash) WHERE result = 'ok'` with `ON CONFLICT DO NOTHING` stops `web` and `keeper` from adding duplicate successful rows for the same fill. Waiting and failed rows are not blocked.
+- `npm run doctor`, `npm run monitor` and `npm run e2e` also use `DATABASE_URL` when it is set, and SQLite otherwise.
+- New dependency: `pg` (and the type-only `@types/pg`).
+
+Rollout done on 2026-12-30, in this order:
+
+1. Added the `Postgres` service to the `autopilot` Railway project in the same `production` environment and region `iad`, with the private `postgres-volume` mounted at `/var/lib/postgresql/data`. No public domain was enabled.
+2. Set `DATABASE_URL` on the `keeper` service to `${{Postgres.DATABASE_URL}}` and deployed `keeper` first (deployment `be203649-5326-4e00-b91d-eaf593235b8e`, SUCCESS at ~10:26:38 UTC). Logs showed `[keeper] store: shared Postgres (DATABASE_URL)`, `discovered 11 vault(s) from the factory`, history rebuild lines from `order_executed` events, and a normal tick.
+3. Set `DATABASE_URL` on the `web` service to the same `${{Postgres.DATABASE_URL}}` and deployed `web` second (deployment `85a748dc-475f-4c15-8ceb-5d5386528963`, SUCCESS at 10:28:46 UTC). Logs showed the monitor schedule and `[monitor] check: active=1 due=0 missed=0 stuck=0 findings=0 ok=true`.
+4. Live checks after both deploys: `/api/health` returned `ok: true` with `db writable` detail `shared Postgres database is writable`; `/api/monitor` returned `ok: true` with `activeOrders: 1` from the shared rows populated by keeper; `/` returned HTTP 200.
+5. The old `/data/autopilot.db` SQLite volumes remain mounted for rollback. No cleanup was done.
+
+Rollback:
+
+1. Remove `DATABASE_URL` from `web` and `keeper` (or unset it) and redeploy or restart both.
+2. Each service falls back to its own `/data/autopilot.db` SQLite file again. The old waiting/failed rows are still there; the shared Postgres rows stay in Postgres but are no longer read. Chain state and funds are not touched.
+3. Roll back both services together. If only one service is switched back, `web` and `keeper` use different stores again.
+
+Limits of this rollout:
+
+- No row migration from SQLite to Postgres. Local waiting/failed history does not move; filled attempts rebuild from chain events on the next ticks and dashboard loads.
+- Both services must set the same `DATABASE_URL`; a typo or a database outage while the variable is set fails closed rather than switching to SQLite.
+- Shared-DB mode was checked locally against a temporary Postgres 19 instance (two simultaneous processes, shared reads/writes, duplicate fill dedupe, advisory-lock schema creation) and with SQLite tests, and is now running on Railway with both services verified.
+- The shared database has no rows copied from the old SQLite caches. Waiting and failed rows created before rollout stay only in the old SQLite files until rollback.
+
+## Checks (2026-12-30 10:28-10:29 UTC, Railway Postgres provisioned, keeper then web rolled out)
+
+- `Postgres` service `695fbe27-f5f5-420f-932d-e5fe9e026ecc`, image `postgres:17-alpine`, deployment `453a3778-959b-4c78-a661-175ea209d402`: SUCCESS, volume `postgres-volume` (`c2d9aa22-e2a7-432d-99d3-4e023d22f721`) READY at `/var/lib/postgresql/data` in region `iad`. Logs: `PostgreSQL 17.12`, `listening on IPv4 address "0.0.0.0", port 5432`, `database system is ready to accept connections`. No public domain.
+- `DATABASE_URL` variable on both `keeper` and `web` is `${{Postgres.DATABASE_URL}}`; the resolved value points to `postgres.railway.internal:5432`, database `autopilot`, with a password set. The password value is not logged or stored in the repo.
+- `keeper` deployment `be203649-5326-4e00-b91d-eaf593235b8e` (created 2026-12-30T10:25:06Z): SUCCESS at ~10:26:38 UTC, replaces `e86ee933-6e39-484a-9336-cf89426a5c01`. Logs: `[keeper] store: shared Postgres (DATABASE_URL)`, `[keeper] started for GAEHJTD72ELYGBK4UWPZPGWZYBSKFURCEKGBU32G2QWDSVYYYDNCS4FW every 15000 ms`, `[keeper] discovered 11 vault(s) from the factory`, chain-event history added fills, `[keeper] tick {"checked":1,...,"triggerWaiting":1}`. The keeper created the schema on the empty shared database.
+- `web` deployment `85a748dc-475f-4c15-8ceb-5d5386528963` (created 2026-12-30T10:27:11Z): SUCCESS at 10:28:46 UTC, replaces `bf6afd9b-2dcc-4c42-96eb-fba49a83f7bc`. Logs: `✓ Ready in 118ms`, `[monitor] schedule enabled: first check in 15000 ms, then every 900000 ms`, `[monitor] check: active=1 due=0 missed=0 stuck=0 findings=0 ok=true`.
+- Live checks: `GET /` → HTTP 200; `GET /api/monitor` → HTTP 200 `{"ok":true,"activeOrders":1,"dueOrders":0,"missedFills":0,"stuckPending":0,"findings":[]}`; `GET /api/health` → HTTP 200 `ok: true` with checks including `db writable` → `shared Postgres database is writable`.
+- Shared-database proof: keeper logged the shared Postgres store and populated the fresh shared database (11 vaults, active order); web's `/api/health` reported the shared Postgres store writable and `/api/monitor` read `activeOrders: 1` from those shared rows. Both services reference the same `Postgres` service `DATABASE_URL`.
+- Temporary project tokens for the two uploads were deleted after use; token list cleanup reported deleted for both. `.railwayignore` now also excludes `.local-drafts/`.
 
 ## Checks (2026-12-30 09:53 UTC, web redeployed with monitor schedule, commit `5dabbdd`)
 

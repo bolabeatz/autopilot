@@ -59,7 +59,7 @@ export function monitorThresholds(env: MonitorEnv = process.env): MonitorOptions
 export interface ScheduledCheckOptions {
   env?: MonitorEnv;
   log?: (line: string) => void;
-  loadRows?: () => MonitorOrderRow[];
+  loadRows?: () => MonitorOrderRow[] | Promise<MonitorOrderRow[]>;
   now?: () => number;
   fetchImpl?: typeof fetch;
 }
@@ -74,10 +74,10 @@ export async function runScheduledCheck(
 
   let rows: MonitorOrderRow[];
   if (opts.loadRows) {
-    rows = opts.loadRows();
+    rows = await opts.loadRows();
   } else {
     const { getDb } = await import("./server");
-    rows = loadMonitorRows(getDb());
+    rows = await loadMonitorRows(await getDb());
   }
 
   const summary = evaluateMonitor(rows, now, monitorThresholds(env));
