@@ -1230,3 +1230,259 @@ fn deposit_and_withdraw_move_tokens_for_owner() {
     let result = vault.mock_all_auths().try_withdraw(&other, &XLM);
     assert_eq!(result, Err(Ok(Error::UnsupportedAsset)));
 }
+
+// ----------------------------------------------------------------------
+// Invariant and fuzz-style property tests (deterministic PRNG, no extra deps)
+// ----------------------------------------------------------------------
+
+struct Lcg(u64);
+
+impl Lcg {
+    fn new(seed: u64) -> Self {
+        Lcg(seed)
+    }
+
+    fn next(&mut self) -> u64 {
+        self.0 = self
+            .0
+            .wrapping_mul(6364136223846793005)
+            .wrapping_add(1442695040888963407);
+        self.0 >> 11
+    }
+
+    fn range(&mut self, lo: u64, hi: u64) -> u64 {
+        lo + self.next() % (hi - lo + 1)
+    }
+}
+
+/// The oracle floor must never exceed the expected output, must fall as
+/// slippage rises, and must fail closed on bad inputs.
+#[test]
+fn fuzz_math_floor_invariants() {
+    let mut rng = Lcg::new(0xA11CE);
+    for _ in 0..2_000 {
+        let amount_in = rng.range(1, 1_000_000_000_000_000) as i128;
+        let price7 = rng.range(1, 100_000_000_000_000) as i128;
+        let bps = rng.range(0, MAX_SLIPPAGE_BPS as u64) as u32;
+        for sell_xlm in [true, false] {
+            let expected = crate::math::expected_out(amount_in, price7, sell_xlm).unwrap();
+            let floor = crate::math::oracle_floor(amount_in, price7, sell_xlm, bps).unwrap();
+            assert!(floor >= 0);
+            assert!(floor <= expected);
+            assert_eq!(floor, expected * (10_000 - bps as i128) / 10_000);
+            assert_eq!(
+                crate::math::oracle_floor(amount_in, price7, sell_xlm, 0).unwrap(),
+                expected
+            );
+            let max_floor =
+                crate::math::oracle_floor(amount_in, price7, sell_xlm, MAX_SLIPPAGE_BPS).unwrap();
+            assert!(max_floor <= floor);
+            if bps < MAX_SLIPPAGE_BPS {
+                let next = crate::math::oracle_floor(amount_in, price7, sell_xlm, bps + 1).unwrap();
+                assert!(next <= floor);
+            }
+        }
+    }
+    assert_eq!(
+        crate::math::oracle_floor(0, 1_000_000, true, 0),
+        Err(Error::InvalidAmount)
+    );
+    assert_eq!(
+        crate::math::oracle_floor(10 * XLM, 0, true, 0),
+        Err(Error::InvalidAmount)
+    );
+    assert_eq!(
+        crate::math::oracle_floor(10 * XLM, 1_000_000, true, 201),
+        Err(Error::InvalidSlippage)
+    );
+    assert_eq!(
+        crate::math::apply_slippage_down(1_000, 201),
+        Err(Error::InvalidSlippage)
+    );
+    assert_eq!(
+        crate::math::expected_out(i128::MAX, i128::MAX, true),
+        Err(Error::MathOverflow)
+    );
+}
+
+/// Random DCA runs with a 25 bps keeper fee: owner net + keeper fee must equal
+/// the swap output, state must stay consistent, and a bad min_out must revert
+/// with no balance or order change.
+#[test]
+fn fuzz_dca_lifecycle_and_fee_invariants() {
+    let f = setup_with_fee(25);
+    let vault = VaultClient::new(&f.env, &f.vault_id);
+    let router = MockRouterClient::new(&f.env, &f.router_id);
+    let quote = TokenClient::new(&f.env, &f.quote);
+    let xlm = TokenClient::new(&f.env, &f.xlm);
+    let mut rng = Lcg::new(0xBEEF);
+
+    let mut created: Vec<u64> = Vec::new(&f.env);
+    let mut expected_id = vault.next_order_id();
+    for _ in 0..6 {
+        let per = XLM * rng.range(1, 3) as i128;
+        let runs = rng.range(1, 3) as i128;
+        let budget = per * runs;
+        let interval = 60 + rng.range(0, 120);
+        let slip = rng.range(0, MAX_SLIPPAGE_BPS as u64) as u32;
+        let id = create_dca(&f, &f.xlm, &f.quote, per, budget, interval, slip);
+        assert_eq!(id, expected_id);
+        expected_id += 1;
+        let order = vault.get_order(&id);
+        assert_eq!(order.id, id);
+        assert_eq!(order.kind, Kind::Dca);
+        assert_eq!(order.status, Status::Active);
+        assert_eq!(order.amount_in, per);
+        assert_eq!(order.remaining_in, budget);
+        assert_eq!(order.interval_secs, interval);
+        assert_eq!(order.next_run_at, NOW + interval);
+        assert_eq!(order.max_slippage_bps, slip);
+        created.push_back(id);
+    }
+    assert_eq!(vault.next_order_id(), expected_id);
+    assert_eq!(vault.list_orders().len(), created.len());
+
+    // Cancel a random subset; a second cancel must fail and the order stays inactive.
+    for idx in 0..created.len() {
+        let id = created.get(idx).unwrap();
+        if rng.range(0, 2) == 0 {
+            vault.mock_all_auths().cancel_order(&id);
+            assert_eq!(vault.get_order(&id).status, Status::Cancelled);
+            let again = vault.mock_all_auths().try_cancel_order(&id);
+            assert_eq!(again, Err(Ok(Error::OrderNotActive)));
+        }
+    }
+
+    let mut executed = 0u32;
+    for idx in 0..created.len() {
+        let id = created.get(idx).unwrap();
+        let order = vault.get_order(&id);
+        if order.status != Status::Active {
+            continue;
+        }
+        let now = f.env.ledger().timestamp();
+        if now < order.next_run_at {
+            f.env.ledger().set_timestamp(order.next_run_at);
+        }
+        let now = f.env.ledger().timestamp();
+        let price7 = rng.range(500_000, 2_000_000) as i128;
+        MockOracleClient::new(&f.env, &f.oracle_id).set_price(&(price7 * 10_000_000), &now);
+
+        let cfg = vault.get_config();
+        let slip = if order.max_slippage_bps < cfg.max_slippage_bps {
+            order.max_slippage_bps
+        } else {
+            cfg.max_slippage_bps
+        };
+        let floor = crate::math::oracle_floor(order.amount_in, price7, true, slip).unwrap();
+        assert!(floor > 0);
+        // Output covers the 25 bps fee and still leaves at least the oracle floor.
+        let payout = floor + floor / 100 + 1;
+        let fee = payout * cfg.keeper_fee_bps as i128 / 10_000;
+        let net_expected = payout - fee;
+        assert!(net_expected >= floor);
+        router.set_payout(&payout);
+
+        let chain = chain_xdr(&f.env, &f.xlm, &f.quote);
+        let vault_quote_before = quote.balance(&f.vault_id);
+        let fee_to_before = quote.balance(&f.fee_to);
+        let vault_xlm_before = xlm.balance(&f.vault_id);
+        let swaps_before = router.swap_count();
+
+        // min_out below the floor must revert with no balance or order change.
+        f.env.mock_auths(&[]);
+        let rejected = vault.try_execute(&f.fee_to, &id, &(floor - 1), &chain);
+        assert_eq!(rejected, Err(Ok(Error::SlippageTooHigh)));
+        assert_eq!(router.swap_count(), swaps_before);
+        assert_eq!(quote.balance(&f.vault_id), vault_quote_before);
+        assert_eq!(quote.balance(&f.fee_to), fee_to_before);
+        assert_eq!(xlm.balance(&f.vault_id), vault_xlm_before);
+        assert_eq!(vault.get_order(&id), order);
+
+        f.env.mock_auths(&[]);
+        let net = vault.execute(&f.fee_to, &id, &floor, &chain);
+        assert_eq!(net, net_expected);
+        assert_eq!(net + fee, payout);
+        assert_eq!(quote.balance(&f.vault_id), vault_quote_before + net_expected);
+        assert_eq!(quote.balance(&f.fee_to), fee_to_before + fee);
+        assert_eq!(xlm.balance(&f.vault_id), vault_xlm_before - order.amount_in);
+        assert_eq!(router.swap_count(), swaps_before + 1);
+
+        let after = vault.get_order(&id);
+        assert_eq!(after.remaining_in, order.remaining_in - order.amount_in);
+        assert_eq!(after.next_run_at, order.next_run_at + order.interval_secs);
+        if after.remaining_in < after.amount_in {
+            assert_eq!(after.status, Status::Completed);
+        } else {
+            assert_eq!(after.status, Status::Active);
+        }
+        executed += 1;
+    }
+    assert!(executed >= 1);
+
+    // Paused vault: execute must fail closed and leave state untouched.
+    let pause_id = create_dca(&f, &f.xlm, &f.quote, XLM, 2 * XLM, 60, 100);
+    let now = f.env.ledger().timestamp() + 60;
+    f.env.ledger().set_timestamp(now);
+    MockOracleClient::new(&f.env, &f.oracle_id).set_price(&(1_000_000 * 10_000_000), &now);
+    vault.mock_all_auths().set_paused(&true);
+    let chain = chain_xdr(&f.env, &f.xlm, &f.quote);
+    let quote_before = quote.balance(&f.vault_id);
+    let xlm_before = xlm.balance(&f.vault_id);
+    f.env.mock_auths(&[]);
+    let paused_res = vault.try_execute(&f.fee_to, &pause_id, &1_000_000, &chain);
+    assert_eq!(paused_res, Err(Ok(Error::Paused)));
+    assert_eq!(quote.balance(&f.vault_id), quote_before);
+    assert_eq!(xlm.balance(&f.vault_id), xlm_before);
+    assert_eq!(vault.get_order(&pause_id).status, Status::Active);
+}
+
+/// Random invalid inputs must always fail closed and never consume an order id.
+#[test]
+fn fuzz_validation_rejects_bad_inputs_without_state_change() {
+    let f = setup_with_fee(25);
+    let vault = VaultClient::new(&f.env, &f.vault_id);
+    let all = VaultClient::new(&f.env, &f.vault_id).mock_all_auths();
+    let mut rng = Lcg::new(0xBAD5EED);
+    let other = Address::generate(&f.env);
+    let start_next = vault.next_order_id();
+    for _ in 0..50 {
+        let bad_slip = rng.range(201, 5_000) as u32;
+        let res = all.try_create_dca(&f.xlm, &f.quote, &XLM, &XLM, &60, &bad_slip);
+        assert_eq!(res, Err(Ok(Error::InvalidSlippage)));
+        let bad_interval = rng.range(0, 59);
+        let res = all.try_create_dca(&f.xlm, &f.quote, &XLM, &XLM, &bad_interval, &100);
+        assert_eq!(res, Err(Ok(Error::InvalidInterval)));
+        let tiny = rng.range(0, 9_999_999) as i128;
+        let res = all.try_create_dca(&f.xlm, &f.quote, &tiny, &XLM, &60, &100);
+        assert_eq!(res, Err(Ok(Error::InvalidAmount)));
+        let res = all.try_create_dca(&f.xlm, &f.quote, &(10 * XLM), &(5 * XLM), &60, &100);
+        assert_eq!(res, Err(Ok(Error::InvalidAmount)));
+        let res = all.try_create_dca(&other, &f.quote, &XLM, &XLM, &60, &100);
+        assert_eq!(res, Err(Ok(Error::UnsupportedAsset)));
+        let res = all.try_create_trigger(
+            &f.xlm,
+            &f.quote,
+            &XLM,
+            &0,
+            &TriggerDir::Above,
+            &0,
+            &100,
+        );
+        assert_eq!(res, Err(Ok(Error::InvalidAmount)));
+        let now = f.env.ledger().timestamp();
+        let res = all.try_create_trigger(
+            &f.xlm,
+            &f.quote,
+            &XLM,
+            &(10 * XLM),
+            &TriggerDir::Below,
+            &now,
+            &100,
+        );
+        assert_eq!(res, Err(Ok(Error::Expired)));
+    }
+    assert_eq!(vault.next_order_id(), start_next);
+    assert_eq!(vault.list_orders().len(), 0);
+    assert_eq!(vault.get_config().max_slippage_bps, MAX_SLIPPAGE_BPS);
+}

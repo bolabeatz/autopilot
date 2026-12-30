@@ -299,3 +299,110 @@ fn sources_are_pinned() {
     assert_eq!(sources.fallback, fallback);
     assert_eq!(sources.fallback_data_id, data_id);
 }
+
+// ----------------------------------------------------------------------
+// Invariant and fuzz-style property tests (deterministic PRNG, no extra deps)
+// ----------------------------------------------------------------------
+
+struct Lcg(u64);
+
+impl Lcg {
+    fn new(seed: u64) -> Self {
+        Lcg(seed)
+    }
+
+    fn next(&mut self) -> u64 {
+        self.0 = self
+            .0
+            .wrapping_mul(6364136223846793005)
+            .wrapping_add(1442695040888963407);
+        self.0 >> 11
+    }
+
+    fn range(&mut self, lo: u64, hi: u64) -> u64 {
+        lo + self.next() % (hi - lo + 1)
+    }
+}
+
+fn pow10_i128(exp: u32) -> i128 {
+    let mut out: i128 = 1;
+    let mut i = 0;
+    while i < exp {
+        out *= 10;
+        i += 1;
+    }
+    out
+}
+
+/// Random feeds: `lastprice` must match the freshness and 5% agreement rules
+/// exactly, and must never return a non-positive price.
+#[test]
+fn fuzz_lastprice_matches_freshness_and_agreement_rules() {
+    let f = fixture();
+    let mut rng = Lcg::new(0x0AC1E5);
+    for _ in 0..2_000 {
+        let primary_present = rng.range(0, 9) != 0;
+        let bad_decimals = rng.range(0, 19) == 0;
+        let p_decimals = if bad_decimals {
+            30
+        } else {
+            rng.range(7, 14) as u32
+        };
+        let p_price7 = rng.range(1, 5_000_000) as i128;
+        let p_raw = if rng.range(0, 19) == 0 {
+            0
+        } else if bad_decimals {
+            p_price7
+        } else {
+            p_price7 * pow10_i128(p_decimals - 7)
+        };
+        let p_ts = (NOW as i64 + rng.range(0, 26_000) as i64 - 25_000) as u64;
+        if primary_present {
+            f.primary.set(&p_raw, &p_decimals, &p_ts);
+        } else {
+            f.primary.clear();
+        }
+
+        let fallback_present = rng.range(0, 9) != 0;
+        let f_price7 = rng.range(1, 5_000_000) as i128;
+        let f_ts = (NOW as i64 + rng.range(0, 25_000) as i64 - 24_000) as u64;
+        if fallback_present {
+            f.fallback.set(&f_price7, &f_ts);
+        } else {
+            f.fallback.clear();
+        }
+
+        let p_norm = if p_decimals >= 7 && p_decimals <= 24 {
+            p_raw / pow10_i128(p_decimals - 7)
+        } else {
+            0
+        };
+        let p_ok = primary_present && p_norm > 0 && fresh(NOW, p_ts, MAX_ORACLE_AGE_SECS);
+        let f_ok = fallback_present && f_price7 > 0 && fresh(NOW, f_ts, MAX_FALLBACK_AGE_SECS);
+        let expected: Option<(i128, u64)> = match (p_ok, f_ok) {
+            (true, true) => {
+                if agree(p_norm, f_price7) {
+                    Some((p_norm, p_ts))
+                } else {
+                    None
+                }
+            }
+            (true, false) => Some((p_norm, p_ts)),
+            (false, true) => Some((f_price7, NOW)),
+            (false, false) => None,
+        };
+        let got = f
+            .oracle
+            .lastprice(&xlm(&f.env))
+            .map(|q| (q.price, q.timestamp));
+        assert_eq!(got, expected);
+        if let Some((price, timestamp)) = got {
+            assert!(price > 0);
+            if p_ok {
+                assert_eq!(timestamp, p_ts);
+            } else {
+                assert_eq!(timestamp, NOW);
+            }
+        }
+    }
+}

@@ -534,3 +534,21 @@ Notes (2026-12-29):
 
 - All new hashes above exist in the current history (checked with `git cat-file -e`). `README.md` now uses the new hashes. The old hashes stay in this log as history only.
 - The deploy guides (`docs/deploy-railway.md`, `docs/deploy-netlify.md`) still quote old hashes in their dated check records. Those are history notes; the live link is `README.md`.
+| 2026-12-30 | 6519868 | `2ea5567eb99eef7746d78b3c0ebc58a89a9e40473ed90ac78277f94d5ec4c030` | sent 50 testnet USDC to the demo owner from the faucet reserve (testnet asset, no real value) |
+| 2026-12-30 | 6519869 | `b2443e146b927ad65ade22c5752751fccb26e423a8f5e7fcd817ea3f37911a36` | factory created vault CDERIPC5F7Z7SM7KL7LZKBT5GWF7DYGCRJZRKR3BVJIEO6IYKV44DDOF |
+| 2026-12-30 | 6519870 | `adbb01468b4c04609157eb34447af182b379940f952b986b5c456fcd0e10410b` | owner deposited 100 XLM into the vault |
+| 2026-12-30 | 6519871 | `89175fe77f210dea54281bb997aa665aec340bbaecfb12adcd165605cbb534ed` | owner deposited 40 testnet USDC into the vault |
+| 2026-12-30 | 6519872 | `aba3abf2b241c3668b92b40046bad7a91cbc23cd315d50ee5257e6f2033e786e` | created DCA order #1: 10 USDC -> XLM every 60 s, budget 10 USDC |
+| 2026-12-30 | 6519886 | `336cfe39a48c6e89b361cf50bcedddd918c7f7db38cd488594c8ad3ccac4393a` | keeper filled DCA order #1 (10 USDC -> XLM) with no manual execute call |
+| 2026-12-30 | 6519887 | `2af59398afb1fc5aa9cb68a8591a4c2eabb6787d426b1edca67fb9b6edc284e5` | created DCA order #2: 5 XLM -> USDC every 3600 s, budget 5 XLM (for the cancel test) |
+| 2026-12-30 | 6519888 | `6ab17c4d433fee6901a36f0c37c92f0d6468cb2205f49d94b301fca5690b03a9` | owner cancelled DCA order #2 (long-interval order, never due) |
+| 2026-12-30 | 6519889 | `5df8826ec3fb8fe535da5536e616336a8bb272682f288d7b2487327fb63b45c7` | created buy-the-dip trigger #3: buy XLM with 10 USDC when price7 <= 1150054 |
+
+## 2026-12-30: Independent keeper operator proof (no Railway service)
+
+Notes (2026-12-30):
+- Railway keeper account: `GAEHJTD72ELYGBK4UWPZPGWZYBSKFURCEKGBU32G2QWDSVYYYDNCS4FW`.
+- Independent keeper account: `GCXM2DAD32ONLW7OQAFHCB4MIAD6T4IMQKLEZXQT3KZQOMUULNKUNL6B`. It ran locally with its own `KEEPER_SECRET` and its own `DATA_DIR=/tmp/autopilot-keeper2`, using only this repo and Stellar testnet RPC.
+- The independent keeper filled DCA order #1 (10 testnet USDC -> XLM, no manual execute call) on vault `CDERIPC5F7Z7SM7KL7LZKBT5GWF7DYGCRJZRKR3BVJIEO6IYKV44DDOF` in tx `336cfe39a48c6e89b361cf50bcedddd918c7f7db38cd488594c8ad3ccac4393a` (ledger 6519886, row above). Horizon answers `source_account` = `GCXM2DAD32ONLW7OQAFHCB4MIAD6T4IMQKLEZXQT3KZQOMUULNKUNL6B` for this tx, and its invoke operation source is the same account. This is a second, independent keeper operator filling an order without the Railway keeper service.
+- The same run created and cancelled a long-interval DCA order #2, then stopped at buy-the-dip trigger #3 when that transaction failed on testnet (failed tx not added to this log). The partial run left testnet-only balances in that vault; testnet USDC has no real value.
+- Local code checks on 2026-12-30: `cargo test --workspace` passed 50 Rust tests (23 vault, 7 factory, 20 oracle), including deterministic invariant/fuzz-style tests for floor math, DCA/fee invariants, pause and validation invariants, factory fee bounds and validation, and oracle freshness/agreement rules; `npx vitest run` passed 95 TypeScript tests (including 9 missed-fill monitor tests); `npm run typecheck` and `npm run build -w web` passed.

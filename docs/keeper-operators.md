@@ -1,0 +1,62 @@
+# Run an independent keeper operator
+
+**Testnet only. No allowlist. No API key from us. No dependency on the Railway service.**
+
+The vault contract has an open `execute` path. Any funded Stellar testnet account can call it when an order is due or a trigger fires. The vault checks every rule on-chain and sends the 25 bps keeper fee to the `fee_to` address the caller names. This guide shows how to run your own keeper.
+
+## What you need
+
+- Node.js `22.12+` and this repo.
+- Your own Stellar testnet account (`S...` secret) funded with XLM (at least 5 XLM for network fees and the account reserve).
+- A testnet USDC trustline on your keeper account, so it can receive fees from sell-XLM orders. The keeper fee for buy orders is paid in XLM.
+- A separate `DATA_DIR` (the keeper keeps a local SQLite cache; it does not need ours).
+
+## Steps
+
+```bash
+npm install
+cp .env.example .env
+
+# Use your own testnet key. Do not reuse another operator's key.
+export KEEPER_SECRET=S...            # your keeper account secret (testnet only)
+export DATA_DIR=./data-keeper2       # your own cache directory
+export KEEPER_INTERVAL_MS=15000
+npm run keeper
+```
+
+On start the keeper prints its public key and discovers vaults from the factory (`factory.next_salt`). It reads orders, the oracle price and a fresh Aquarius quote, and calls `vault.execute(fee_to, order_id, min_out, swap_chain)` with `fee_to` set to your keeper's own public key. The transaction is signed by your key, so the fill tx source account is your account.
+
+Useful options:
+
+- `KEEPER_DRY_RUN=1` logs what it would do without sending transactions.
+- `DEMO_MAX_ORDER_XLM=20` lowers the soft guard for sell-XLM order size.
+- `RPC_URL`, `AQUARIUS_API_URL`, `NETWORK_PASSPHRASE` default to Stellar testnet.
+
+Check your keeper account has a testnet USDC trustline for the official testnet USDC issuer (`GBBD47IF6LWK7P7MDEVSCWR7DPUWV3NY3DTQEVFL4NAT4AQH3ZLLFLA5`). With a Stellar wallet on Test Net, add the asset `USDC` from that issuer; otherwise sell-XLM fills fail when the vault tries to send your fee.
+
+## Monitor your keeper
+
+Run the monitor against the same `DATA_DIR`:
+
+```bash
+DATA_DIR=./data-keeper2 npm run monitor
+```
+
+It exits 1 when a due DCA run is missed, a pending tx is stuck, or the keeper has not tried a due order recently. Set `ALERT_WEBHOOK_URL` (a secret, kept only in the environment) to post findings to a webhook.
+
+## Proof on testnet
+
+`docs/evidence.md` records the testnet proof that any keeper can fill orders without the Railway service (2026-12-30):
+
+- The Railway keeper account is `GAEHJTD72ELYGBK4UWPZPGWZYBSKFURCEKGBU32G2QWDSVYYYDNCS4FW`.
+- An independent keeper account `GCXM2DAD32ONLW7OQAFHCB4MIAD6T4IMQKLEZXQT3KZQOMUULNKUNL6B` ran with its own `KEEPER_SECRET` and its own `DATA_DIR`, using only this repo and Stellar testnet RPC.
+- That independent keeper filled DCA order #1 on vault `CDERIPC5F7Z7SM7KL7LZKBT5GWF7DYGCRJZRKR3BVJIEO6IYKV44DDOF` (10 testnet USDC -> XLM) in tx `336cfe39a48c6e89b361cf50bcedddd918c7f7db38cd488594c8ad3ccac4393a` (ledger 6519886). Horizon shows the tx source account and the invoke operation source as `GCXM2DAD32ONLW7OQAFHCB4MIAD6T4IMQKLEZXQT3KZQOMUULNKUNL6B`, not the Railway keeper.
+- The fill was sent by the local keeper tick with no manual `execute` call and no use of the Railway service.
+- The same test run later stopped at buy-the-dip trigger #3 when that transaction failed on testnet. That failure does not change the DCA fill proof above.
+
+## Limits
+
+- Testnet only. Testnet USDC has no value; fees are testnet assets.
+- The repo keeper is not audited and has no service-level guarantee. Run it at your own risk.
+- Multiple keepers can race for the same order. Only the first valid fill is paid; the others pay the network fee for their attempt.
+- There is no public leaderboard of keepers. On testnet, the factory `next_salt` list is the source of vaults; a keeper does not register anywhere.
