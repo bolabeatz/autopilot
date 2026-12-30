@@ -69,11 +69,160 @@ export async function simulateView<T = unknown>(
   return scValToNative(retval) as T;
 }
 
+// Vault error enum discriminants from contracts/vault/src/errors.rs.
+const VAULT_ERROR_NAMES: Record<number, string> = {
+  1: "NotOwner",
+  2: "Paused",
+  3: "OrderNotFound",
+  4: "OrderNotActive",
+  5: "NotDue",
+  6: "Expired",
+  7: "TriggerNotMet",
+  8: "StaleOracle",
+  9: "SlippageTooHigh",
+  10: "InvalidAmount",
+  11: "InvalidInterval",
+  12: "UnsupportedAsset",
+  13: "InsufficientBalance",
+  14: "RouterResultBelowMin",
+  15: "MathOverflow",
+  16: "InvalidSlippage",
+  17: "OrderExhausted",
+  18: "InvalidSwapChain",
+  19: "Reentrancy",
+  20: "InvalidKeeperFee",
+};
+
+export function vaultErrorName(code: number): string | null {
+  return VAULT_ERROR_NAMES[code] ?? null;
+}
+
+export interface ContractErrorInfo {
+  code: number;
+  name: string | null;
+  message: string;
+}
+
+function readProp(obj: any, key: string): any {
+  if (obj === null || obj === undefined) return undefined;
+  const value = obj[key];
+  return typeof value === "function" ? value.call(obj) : value;
+}
+
+function decodeScVal(value: unknown): unknown {
+  if (typeof value === "string") {
+    try {
+      return scValToNative(xdr.ScVal.fromXDR(value, "base64"));
+    } catch {
+      return undefined;
+    }
+  }
+  try {
+    return scValToNative(value as xdr.ScVal);
+  } catch {
+    return undefined;
+  }
+}
+
+/** Read the native topic values of one diagnostic event (raw base64 or decoded XDR). */
+function diagnosticTopics(raw: unknown): unknown[] | null {
+  let ev: any = raw;
+  if (typeof raw === "string") {
+    try {
+      ev = xdr.DiagnosticEvent.fromXDR(raw, "base64");
+    } catch {
+      return null;
+    }
+  }
+  try {
+    const contractEvent = readProp(ev, "event") ?? ev;
+    const body = readProp(contractEvent, "body");
+    const v0 = readProp(body, "v0") ?? body;
+    const topics = readProp(v0, "topics");
+    if (!Array.isArray(topics)) return null;
+    return topics.map(decodeScVal);
+  } catch {
+    return null;
+  }
+}
+
+/** Find the first contract error in Soroban diagnostic events. */
+export function contractErrorFromDiagnostics(diagnostics: unknown): ContractErrorInfo | null {
+  if (!Array.isArray(diagnostics)) return null;
+  for (const raw of diagnostics) {
+    const topics = diagnosticTopics(raw);
+    if (!topics || topics.length === 0) continue;
+    const name = topics[0];
+    if (name !== "error" && name !== "host_fn_failed") continue;
+    const detail = topics[1];
+    if (!detail || typeof detail !== "object") continue;
+    const record = detail as Record<string, unknown>;
+    const kind = typeof record.type === "string" ? record.type.toLowerCase() : "";
+    if (kind !== "contract") continue;
+    const code = Number(record.code);
+    if (!Number.isFinite(code)) continue;
+    const errorName = vaultErrorName(code);
+    return {
+      code,
+      name: errorName,
+      message: errorName
+        ? `contract error ${errorName} (vault error ${code})`
+        : `contract error code ${code}`,
+    };
+  }
+  return null;
+}
+
+function resultSummary(resultXdr: unknown): string | null {
+  if (!resultXdr) return null;
+  let result: any = resultXdr;
+  if (typeof resultXdr === "string") {
+    try {
+      result = xdr.TransactionResult.fromXDR(resultXdr, "base64");
+    } catch {
+      return "transaction failed (unreadable result XDR)";
+    }
+  }
+  try {
+    const outer = readProp(result, "result");
+    const outerType = outer?.type ?? readProp(readProp(outer, "switch"), "name");
+    const opResults = readProp(outer, "results");
+    const firstOp = Array.isArray(opResults) ? opResults[0] : null;
+    const opTr = readProp(firstOp, "tr");
+    const invoke = readProp(opTr, "invokeHostFunctionResult");
+    const invokeType = invoke?.type ?? readProp(readProp(invoke, "switch"), "name");
+    if (typeof invokeType === "string" && /trapped/i.test(invokeType)) {
+      return "host function trapped (no contract error code in diagnostics)";
+    }
+    if (typeof outerType === "string") {
+      return `transaction failed (${outerType}${typeof invokeType === "string" ? ` / ${invokeType}` : ""})`;
+    }
+    return "transaction failed";
+  } catch {
+    return "transaction failed";
+  }
+}
+
+/**
+ * Human-readable reason for a failed transaction: the contract error name from
+ * Soroban diagnostics when one exists, else the result type (never just a
+ * generic "transaction failed" when more detail is available).
+ */
+export function describeFailure(resultXdr?: unknown, diagnosticEventsXdr?: unknown): string {
+  const contractError = contractErrorFromDiagnostics(diagnosticEventsXdr);
+  if (contractError) return contractError.message;
+  return resultSummary(resultXdr) ?? "transaction failed";
+}
+
 /** Sign a prepared transaction with a secret key and submit it. Signing is only here in the caller path. */
 export async function submitSigned(server: rpc.Server, signed: Transaction): Promise<SubmitResult> {
   const sent = await server.sendTransaction(signed);
   if (sent.status === "ERROR") {
-    const err = sent.errorResult ? String(sent.errorResult) : "send failed";
+    const reason = describeFailure(
+      (sent as unknown as { errorResult?: unknown }).errorResult,
+      (sent as unknown as { diagnosticEventsXdr?: unknown }).diagnosticEventsXdr,
+    );
+    const err = sent.errorResult && reason === "transaction failed" ? String(sent.errorResult) : reason;
     return { hash: sent.hash, status: "FAILED", error: err };
   }
   try {
@@ -82,7 +231,21 @@ export async function submitSigned(server: rpc.Server, signed: Transaction): Pro
       return { hash: sent.hash, status: "SUCCESS" };
     }
     if (final.status === "FAILED") {
-      return { hash: sent.hash, status: "FAILED", error: "transaction failed" };
+      let full: unknown = final;
+      const detail = final as unknown as { resultXdr?: unknown; diagnosticEventsXdr?: unknown };
+      if (!detail.resultXdr && !detail.diagnosticEventsXdr) {
+        try {
+          full = await server.getTransaction(sent.hash);
+        } catch {
+          // Keep the poll result if the follow-up read fails.
+        }
+      }
+      const fullDetail = full as { resultXdr?: unknown; diagnosticEventsXdr?: unknown };
+      return {
+        hash: sent.hash,
+        status: "FAILED",
+        error: describeFailure(fullDetail.resultXdr, fullDetail.diagnosticEventsXdr),
+      };
     }
     return { hash: sent.hash, status: "PENDING" };
   } catch {

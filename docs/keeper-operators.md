@@ -52,7 +52,8 @@ It exits 1 when a due DCA run is missed, a pending tx is stuck, or the keeper ha
 - An independent keeper account `GCXM2DAD32ONLW7OQAFHCB4MIAD6T4IMQKLEZXQT3KZQOMUULNKUNL6B` ran with its own `KEEPER_SECRET` and its own `DATA_DIR`, using only this repo and Stellar testnet RPC.
 - That independent keeper filled DCA order #1 on vault `CDERIPC5F7Z7SM7KL7LZKBT5GWF7DYGCRJZRKR3BVJIEO6IYKV44DDOF` (10 testnet USDC -> XLM) in tx `336cfe39a48c6e89b361cf50bcedddd918c7f7db38cd488594c8ad3ccac4393a` (ledger 6519886). Horizon shows the tx source account and the invoke operation source as `GCXM2DAD32ONLW7OQAFHCB4MIAD6T4IMQKLEZXQT3KZQOMUULNKUNL6B`, not the Railway keeper.
 - The fill was sent by the local keeper tick with no manual `execute` call and no use of the Railway service.
-- The same test run later stopped at buy-the-dip trigger #3 when that transaction failed on testnet. That failure does not change the DCA fill proof above.
+- The same test run then stopped at buy-the-dip trigger #3: the public Railway keeper (`GAEHJTD7…S4FW`) filled trigger #3 in tx `c7aa0598…202d` (ledger 6519890) in the same ledger where the independent keeper's tx reverted with contract error `OrderNotActive` (vault error 4). Two keepers raced for the same order; the first valid fill won. The DCA fill proof above is not affected.
+- A rerun on 2026-12-30 with a fresh independent keeper account (`GB23QFKB…M3SZ`) passed the full e2e. All four filled orders in that run were signed by the independent keeper, not the Railway keeper.
 
 ## Limits
 

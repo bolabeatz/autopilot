@@ -54,6 +54,11 @@ function log(line: string): void {
   console.log(`[e2e] ${line}`);
 }
 
+/** A local failed attempt with OrderNotActive means another keeper filled the order first. */
+function isAnotherKeeperWon(reason: string | null): boolean {
+  return Boolean(reason && /OrderNotActive/.test(reason));
+}
+
 function requireSecret(name: string): Keypair {
   const value = process.env[name];
   if (!value || !/^S[A-Z2-7]{55}$/.test(value)) {
@@ -363,7 +368,10 @@ async function main(): Promise<void> {
         if (txHash) return { tx_hash: txHash };
       }
       const last = getLastAttempt(db, vaultRow.id, dcaId);
-      if (last && last.result === "failed") throw new Error(`keeper attempt failed: ${last.reason ?? "unknown"}`);
+      if (last && last.result === "failed") {
+        if (isAnotherKeeperWon(last.reason)) return null;
+        throw new Error(`keeper attempt failed: ${last.reason ?? "unknown"}`);
+      }
       return null;
     },
   );
@@ -464,7 +472,10 @@ async function main(): Promise<void> {
         if (txHash) return { tx_hash: txHash };
       }
       const last = getLastAttempt(db, vaultRow.id, triggerId);
-      if (last && last.result === "failed") throw new Error(`keeper trigger failed: ${last.reason ?? "unknown"}`);
+      if (last && last.result === "failed") {
+        if (isAnotherKeeperWon(last.reason)) return null;
+        throw new Error(`keeper trigger failed: ${last.reason ?? "unknown"}`);
+      }
       return null;
     },
   );
@@ -524,7 +535,10 @@ async function main(): Promise<void> {
           if (txHash) return { tx_hash: txHash };
         }
         const last = getLastAttempt(db, vaultRow.id, id);
-        if (last && last.result === "failed") throw new Error(`keeper ${kind} failed: ${last.reason ?? "unknown"}`);
+        if (last && last.result === "failed") {
+          if (isAnotherKeeperWon(last.reason)) return null;
+          throw new Error(`keeper ${kind} failed: ${last.reason ?? "unknown"}`);
+        }
         return null;
       },
     );
