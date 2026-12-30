@@ -33,6 +33,14 @@ Railway is the main public host since 2026-12-28. It runs current `main` code an
   - Make a project token in Railway → Project → Settings → Tokens (or `projectTokenCreate` in the GraphQL API).
 - Token for automation: `RAILWAY_API_TOKEN` (account token, Freebuff project secret) creates the project, services, variables and domains through the Railway GraphQL API (`https://backboard.railway.com/graphql/v2`). The CLI `railway link` answered `Unauthorized` with this account token; the CLI deploys used a project token instead. Temporary project tokens created for a deploy are deleted after use.
 
+## Checks (2026-12-30 09:53 UTC, web redeployed with monitor schedule, commit `5dabbdd`)
+
+- `web` deployment `bf6afd9b-2dcc-4c42-96eb-fba49a83f7bc` (created 2026-12-30T09:52:03Z): SUCCESS at 2026-12-30T09:53:35Z. It replaces `19e13fad-e608-4c9d-9bed-f98db7dc2c6e`.
+- Startup logs: `✓ Ready in 187ms`, `[monitor] schedule enabled: first check in 15000 ms, then every 900000 ms`, then `[monitor] check: active=1 due=0 missed=0 stuck=0 findings=0 ok=true`.
+- Live checks: `GET /api/monitor` → HTTP 200 `ok: true` (activeOrders 1); `GET /api/health` → HTTP 200 `ok: true`; `GET /` → HTTP 200.
+- `ALERT_WEBHOOK_URL` was not set in the `web` service variables at deploy time. Add it in Railway → service `web` → Variables to turn on alert POSTs; the URL is a secret and stays out of the repo. The scheduler reads variables at server start, so redeploy (or add the variable, which triggers a deploy) after setting it.
+- Temporary project tokens for this deploy were deleted.
+
 ## Checks (2026-12-29 07:55 UTC, web redeployed from `main`)
 
 - `web` deployment `879263b8-82e8-4c67-b7b0-e0c0907035bb` (2026-12-29T07:55:29Z): SUCCESS, volume `/data`, build `npm run build`, start `npm run start -w web`. It uploads the local tree at `main` (`0cc2421`), so the web service now has the history sync overlap fix `f2e27e1` too. It replaces deployment `0a2a4998-b938-4eae-ba2b-172c3ff3c40a` (build `07610ba`).
