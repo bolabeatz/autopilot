@@ -192,6 +192,7 @@ Other commands:
 
 ```bash
 npm test                    # cargo test --workspace + vitest (sdk + keeper)
+npm run test:postgres       # start a temporary Postgres 17.12 and run the shared store integration test
 npm run build               # build the web app (Next.js, webpack mode)
 npm run dev                 # web only (port 3000)
 npm run keeper              # keeper loop only
@@ -262,7 +263,7 @@ Our responses (details in [`docs/testnet-liquidity.md`](docs/testnet-liquidity.m
 - Vault + factory + oracle aggregator contracts with unit tests and invariant/fuzz-style tests (23 vault + 7 factory + 20 oracle cases = 50 Rust tests: auth, validation, timing, triggers, stale/future oracle, slippage floor, vault slippage cap, keeper fee paid and floor after fee, swap-chain validation up to 4 hops, re-entrancy lock, router-short revert, pause, cancel, double-execute, insufficient balance, buy-the-dip math, factory pinned config and limits, oracle primary/fallback freshness, 5% agreement and fail-closed cases; plus deterministic randomized property tests for floor math, DCA/fee balance invariants, pause and validation invariants, factory fee bounds and validation, and oracle freshness/agreement rules).
 - Keeper loop with cache store (local SQLite fallback or shared Postgres): executes due DCA and triggered orders without manual calls, waits on stale oracle/off-market quote, backs off, never logs secrets. Keeper vault discovery reads the factory `next_salt` and derives each vault address from its salt. Filled attempts are also rebuilt from `order_executed` chain events on each tick and dashboard load.
 - Oracle aggregator crate (`contracts/oracle`): 20 Rust tests cover primary freshness, fallback path, future timestamps, 5% agreement, stale/fail-closed cases, price normalization, and a randomized property test that compares 2,000 random feed states with the freshness and agreement rules.
-- SDK (typed contract calls, Aquarius quote client, oracle read/normalize with Chainlink fallback constants, floor math, keeper fee math, event decode) with vitest tests (112 TypeScript tests including keeper and web helpers; the Postgres integration test runs when `TEST_DATABASE_URL` is set).
+- SDK (typed contract calls, Aquarius quote client, oracle read/normalize with Chainlink fallback constants, floor math, keeper fee math, event decode) with vitest tests (112 TypeScript tests including keeper and web helpers; `npm run test:postgres` runs the Postgres integration test against a temporary Postgres 17.12 server).
 - Web app with wallet connect, vault creation, deposit/withdraw, order creation/cancel, pause, attempts table, read-only mode.
 - Scripts: deploy, seed, doctor, e2e, demo (and the legacy move-price for the retired TUSDC pool).
 
@@ -296,8 +297,9 @@ Our responses (details in [`docs/testnet-liquidity.md`](docs/testnet-liquidity.m
 ## 8. Tests
 
 ```bash
-npm test         # cargo test --workspace (contracts) + vitest (sdk + keeper)
-npx vitest run   # SDK + keeper + web tests only; no Rust needed
+npm test              # cargo test --workspace (contracts) + vitest (sdk + keeper)
+npm run test:postgres # temporary Postgres 17.12 + shared store integration test
+npx vitest run        # SDK + keeper + web tests only; no Rust needed
 npm run monitor  # missed-fill / stuck-pending monitor over the cache store
 npm run e2e      # full testnet flow: vault, deposit, DCA fill by keeper, cancel,
                  # buy-the-dip fill, limit sell fill, stop-loss fill, withdraw;
@@ -306,15 +308,17 @@ npm run build
 npm run typecheck
 ```
 
-`npm test` needs Rust (`cargo`) for the contract tests. Without Rust, run `npx vitest run` to run the 112 TypeScript tests (SDK, keeper and web helpers; 111 run without Postgres and 1 Postgres integration test is skipped unless `TEST_DATABASE_URL` points to a dedicated test database).
+`npm test` needs Rust (`cargo`) for the contract tests. Without Rust, run `npx vitest run` to run the 112 TypeScript tests (SDK, keeper and web helpers; 111 run without Postgres and 1 Postgres integration test is skipped unless `TEST_DATABASE_URL` is set or `npm run test:postgres` is used).
 
-To run the Postgres integration test against a disposable local database:
+To run the Postgres integration test without a manual database:
 
 ```bash
-TEST_DATABASE_URL=postgres://postgres:password@127.0.0.1:5432/autopilot_test npx vitest run apps/keeper/src/__tests__/postgres.test.ts
+npm run test:postgres
 ```
 
-The test drops and recreates its tables in that database, so use only a dedicated test database. It checks schema creation under one Postgres advisory lock when two services start together, shared vault/order/attempt/key-value reads, and the partial unique index that deduplicates successful attempts across services.
+This starts a temporary Postgres 17.12 server with the `embedded-postgres` dev dependency on a free local port in a temp folder, creates a fresh `autopilot_test` database, runs `apps/keeper/src/__tests__/postgres.test.ts`, then stops the server and removes the folder. It needs no Docker or system Postgres, prints no password or connection URL, and does not touch any other database. The test checks schema creation under one Postgres advisory lock when two services start together, shared vault/order/attempt/key-value reads, and the partial unique index that deduplicates successful attempts across services.
+
+To use an existing dedicated test database instead, set `TEST_DATABASE_URL=postgres://...` and run `npx vitest run apps/keeper/src/__tests__/postgres.test.ts`; the test drops and recreates its tables there.
 
 `scripts/e2e.ts` is the release gate. It creates a fresh testnet owner, sends 50 testnet USDC from the faucet reserve (the official issuer is not ours, so there is no mint), creates a vault, deposits XLM and USDC, creates a DCA buy (10 USDC -> XLM every 60 s, budget 10 USDC: exactly one run), lets the keeper fill it, checks the one-fill result (order completed, nothing left), cancels a separate long-interval DCA sell order (5 XLM, every 3600 s) that cannot be due or filled during the test, creates a buy-the-dip trigger, lets the keeper fill it, creates a limit sell trigger and lets the keeper fill it, creates a stop-loss trigger and lets the keeper fill it, then withdraws everything and asserts zero balances. Buy-direction demo orders use the 200 bps slip cap (the vault maximum) so the fill passes when the demo pool sits near the oracle floor after buys. A one-run DCA budget and the long-interval cancel order keep the test stable when the local e2e keeper and the public Railway keeper both work on the shared factory vault; the chain still rejects a second fill of the same run (`NotDue` / `OrderNotActive`). It does not move the shared USDC pools: XLM buys route to the concentrated demo pool and XLM sells route to the shared deep pool, and the vault enforces the oracle floor for every fill. It needs `KEEPER_SECRET`, `ADMIN_SECRET` and `DEPLOY_SECRET` in `.env`.
 

@@ -70,7 +70,7 @@ Limits of this rollout:
 
 - No row migration from SQLite to Postgres. Local waiting/failed history does not move; filled attempts rebuild from chain events on the next ticks and dashboard loads.
 - Both services must set the same `DATABASE_URL`; a typo or a database outage while the variable is set fails closed rather than switching to SQLite.
-- Shared-DB mode was checked locally against a temporary Postgres 19 instance (two simultaneous processes, shared reads/writes, duplicate fill dedupe, advisory-lock schema creation) and with SQLite tests, and is now running on Railway with both services verified.
+- Shared-DB mode was checked locally against a temporary Postgres instance (two simultaneous processes, shared reads/writes, duplicate fill dedupe, advisory-lock schema creation) and with SQLite tests, and is now running on Railway with both services verified. `npm run test:postgres` now starts a temporary Postgres 17.12 server and runs that integration test automatically without a manual database.
 - The shared database has no rows copied from the old SQLite caches. Waiting and failed rows created before rollout stay only in the old SQLite files until rollback.
 
 ## Checks (2026-12-30 10:28-10:29 UTC, Railway Postgres provisioned, keeper then web rolled out)

@@ -614,3 +614,9 @@ Notes (2026-12-30):
 - Live checks after both deploys (~10:29 UTC): `GET /` → HTTP 200; `GET /api/monitor` → HTTP 200 `{"ok":true,"activeOrders":1,"dueOrders":0,"missedFills":0,"stuckPending":0,"findings":[]}`; `GET /api/health` → HTTP 200 `ok: true`, with the `db writable` check detail `shared Postgres database is writable`. The web monitor read `activeOrders: 1` from the shared rows that keeper populated, so both services use the one shared database.
 - `.railwayignore` now also excludes `.local-drafts/` so local draft backups are not uploaded. Temporary project tokens used for the keeper and web uploads were deleted after each upload (cleanup reported deleted for both). No password, connection URL with credentials, or token was printed or written to the repo.
 - This entry supersedes the earlier note that said the shared database was not provisioned. No rows were migrated from either SQLite file; the old `/data/autopilot.db` volumes remain mounted for rollback.
+
+## 2026-12-30: Automated Postgres integration test with a temporary server
+
+Notes (2026-12-30):
+- Added `npm run test:postgres` (`scripts/test-postgres.ts`) using the root dev dependency `embedded-postgres` `17.12.0-beta.19` (the same Postgres version as the Railway service). The script starts a temporary Postgres server on a free local port in a temp folder with a random password, creates a fresh `autopilot_test` database, runs `apps/keeper/src/__tests__/postgres.test.ts`, then stops the server and removes the temp folder. It prints no password or connection URL and needs no Docker or system Postgres.
+- `npm run test:postgres` passed: Postgres integration test 1 passed; temporary Postgres stopped and removed; no runner temp folders were left. `TEST_DATABASE_URL` still works for pointing the same test at an existing dedicated database. No Railway changes or deploys were made.
