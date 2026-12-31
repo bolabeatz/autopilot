@@ -10,7 +10,9 @@
     "./sync": "./src/sync.ts",
     "./decide": "./src/decide.ts",
     "./history": "./src/history.ts",
-    "./env": "./src/env.ts"
+    "./env": "./src/env.ts",
+    "./smart-account": "./src/smart-account.ts",
+    "./smart-account-env": "./src/smart-account-env.ts"
   },
   "dependencies": {
     "@autopilot/sdk": "0.1.0",
