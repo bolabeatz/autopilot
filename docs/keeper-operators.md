@@ -2,7 +2,7 @@
 
 **Testnet only. No allowlist. No API key from us. No dependency on the Railway service.**
 
-Public page with live fills, fees, and this guide: <https://autopilot-stellar.up.railway.app/keepers> (published 2026-12-30).
+Public page with recent fills, fees, and this guide: <https://autopilot-stellar.up.railway.app/keepers> (published 2026-12-30, cached up to 60 seconds).
 
 The vault contract has an open `execute` path. Any funded Stellar testnet account can call it when an order is due or a trigger fires. The vault checks every rule on-chain and sends the 25 bps keeper fee to the `fee_to` address the caller names. This guide shows how to run your own keeper.
 
@@ -21,12 +21,12 @@ cp .env.example .env
 
 # Use your own testnet key. Do not reuse another operator's key.
 export KEEPER_SECRET=S...            # your keeper account secret (testnet only)
-export DATA_DIR=./data-keeper2       # your own cache directory
+export DATA_DIR=./data-my-keeper     # your own cache directory
 export KEEPER_INTERVAL_MS=15000
 npm run keeper
 ```
 
-On start the keeper prints its public key and discovers vaults from the factory (`factory.next_salt`). It reads orders, the oracle price and a fresh Aquarius quote, and calls `vault.execute(fee_to, order_id, min_out, swap_chain)` with `fee_to` set to your keeper's own public key. The transaction is signed by your key, so the fill tx source account is your account.
+On start the keeper prints its public key and discovers vaults from the factory (`factory.next_salt`). It reads orders, the oracle price and a fresh Aquarius quote, and calls `vault.execute(fee_to, order_id, min_out, swap_chain_xdr)` with `fee_to` set to your keeper's own public key. The transaction is signed by your key, so the fill tx source account is your account.
 
 Useful options:
 
@@ -41,7 +41,7 @@ Check your keeper account has a testnet USDC trustline for the official testnet 
 Run the monitor against the same store (`DATA_DIR` for SQLite, or the same `DATABASE_URL` for Postgres):
 
 ```bash
-DATA_DIR=./data-keeper2 npm run monitor
+DATA_DIR=./data-my-keeper npm run monitor
 ```
 
 It exits 1 when a due DCA run is missed, a pending tx is stuck, or the keeper has not tried a due order recently. Set `ALERT_WEBHOOK_URL` (a secret, kept only in the environment) to post findings to a webhook.
@@ -62,11 +62,11 @@ It exits 1 when a due DCA run is missed, a pending tx is stuck, or the keeper ha
   - Limit sell trigger #4: tx `5383fd18…d53c5b`, ledger 6520031; keeper fee `0.0226604` USDC; network fee `0.0089453` XLM.
   - Stop-loss trigger #5: tx `cfd24d5b…7e19`, ledger 6520033; keeper fee `0.0185661` USDC; network fee `0.0060176` XLM.
   - Totals for keeper 3: keeper fees `0.4862007` XLM + `0.0412265` USDC; network fees `0.0267491` XLM. The keeper account USDC balance was `412265` raw = `0.0412265` USDC, matching the two USDC fees.
-- These are testnet assets only. Testnet USDC has no value. The live fee view at `/keepers` reads the same `order_executed` fees and Horizon signer data from chain. The two keys are run by the project on testnet. No outside keeper operator has signed a fill yet.
+- These are testnet assets only. Testnet USDC has no value. The public fee view at `/keepers` reads the same `order_executed` fees and Horizon signer data from chain, cached up to 60 seconds. The two keys are run by the project on testnet. No outside keeper operator has signed a fill yet.
 
 ## Limits
 
 - Testnet only. Testnet USDC has no value; fees are testnet assets.
 - The repo keeper is not audited and has no service-level guarantee. Run it at your own risk.
 - Multiple keepers can race for the same order. Only the first valid fill is paid; the others pay the network fee for their attempt.
-- The public fee view at `/keepers` shows fills and fees from chain events. It is a read-only dashboard, not a registry or an earnings promise. On testnet, the factory `next_salt` list is the source of vaults; a keeper does not register anywhere.
+- The public fee view at `/keepers` shows fills and fees from chain events, cached up to 60 seconds. It is a read-only dashboard, not a registry or an earnings promise. On testnet, the factory `next_salt` list is the source of vaults; a keeper does not register anywhere.

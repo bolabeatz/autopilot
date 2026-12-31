@@ -17,7 +17,7 @@ A keeper operator has these costs:
 
 - Stellar network fees for each attempted fill and for the XLM reserve of its account.
 - A testnet USDC trustline (for sell-XLM orders, where the fee is paid in testnet USDC).
-- Hosting: a small VPS, container, or cron job. The keeper is a single Node process with a local SQLite cache.
+- Hosting: a small VPS, container, or cron job. The keeper is a single Node process with a local SQLite cache or its own Postgres database.
 - Time to watch alerts and keep the account funded.
 
 Revenue is `fee rate x filled volume`. Break-even formula:
@@ -41,7 +41,7 @@ The keeper's soft guard `DEMO_MAX_ORDER_XLM` (default 1,000 XLM on testnet) limi
 - On testnet, fees are paid in testnet assets with no market value. They prove the payment path works; they are not revenue.
 - The fee path is covered by contract tests (fee is paid to `fee_to`; owner net stays at or above the floor after the fee; fee above the cap is rejected) and by testnet fills in `docs/evidence.md`.
 - Two project-run testnet keeper keys have testnet fills and fees: `GCXM2DAD…NL6B` earned `0.3375009` XLM on one fill, and `GB23QFKB…M3SZ` earned `0.4862007` XLM + `0.0412265` USDC on four fills. The project runs both keys; they are not outside keepers. Network fees are paid by each keeper in XLM. Testnet USDC has no value.
-- Live public view: <https://autopilot-stellar.up.railway.app/keepers>. It reads `order_executed` fees from chain events and the transaction signer from Horizon. It is a read-only testnet dashboard, not revenue reporting.
+- Public view: <https://autopilot-stellar.up.railway.app/keepers>. It reads `order_executed` fees from chain events and the transaction signer from Horizon, and caches the result up to 60 seconds. It is a read-only testnet dashboard, not revenue reporting.
 - The fee is fixed at 25 bps by the factory. The contracts do not support changing the rate after deploy, splitting the fee with a protocol treasury, or charging a subscription.
 
 ## What is needed for a real revenue model
