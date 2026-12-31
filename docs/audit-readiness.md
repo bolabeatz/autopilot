@@ -79,8 +79,11 @@ These are deliberate limits or open items. They are not an audit result.
    there is no path where a keeper redirects principal.
 7. **Off-chain sponsor quotas are in memory.** The web fee-bump sponsor resets its
    per-address and daily counters on restart. It is testnet-only and allowlisted.
-8. **Smart-account path is not built.** See `docs/smart-account-path.md`. Do not include
-   it in a mainnet audit until the contracts and client path exist.
+8. **Smart-account path is not built.** See `docs/smart-account-path.md`. A
+   testnet-only DCA policy prototype exists in `contracts/policy` with 11 Rust tests,
+   but it is not wired to CAP-71 or OpenZeppelin, not deployed, has no fee path, and is
+   not audited. Do not include it in a mainnet audit until the adapter, client path and
+   contracts exist.
 9. **No independent external user group yet.** Existing fills come from project and
    test accounts, including two separate project-run testnet keeper keys. Those two
    keys are run by the project, not by outside keepers.
@@ -90,7 +93,7 @@ These are deliberate limits or open items. They are not an audit result.
 ## 5. Checks to run before an audit handoff
 
 ```bash
-# Rust contract tests (50 tests)
+# Rust contract tests (61 tests: 50 vault/factory/oracle + 11 policy prototype)
 PATH="$HOME/.cargo/bin:$PATH" npm run test:contracts
 
 # TypeScript tests (SDK, keeper, web)
@@ -107,9 +110,10 @@ npm run build
 npm run verify
 ```
 
-Current local results on 2026-12-30: 50 Rust tests passed; 115 TypeScript tests passed
-with 1 Postgres test skipped unless `npm run test:postgres` is used; typecheck and web
-build passed. `docs/evidence.md` is the append-only proof log.
+Current local results on 2026-12-31: 61 Rust tests passed (50 vault/factory/oracle +
+11 policy prototype); 115 TypeScript tests passed with 1 Postgres test skipped unless
+`npm run test:postgres` is used; typecheck and web build passed. `docs/evidence.md` is
+the append-only proof log.
 
 ## 6. Questions for the auditor
 
