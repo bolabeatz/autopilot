@@ -11,6 +11,11 @@ import {
 import { refreshVault } from "./sync.js";
 import { earliestOrderAt, syncVaultHistory } from "./history.js";
 import { decideOrder, isPendingBlocking, shouldRecordWaiting } from "./decide.js";
+import {
+  runSmartAccountTick,
+  type SmartAccountTickOptions,
+  type SmartAccountTickSummary,
+} from "./smart-account-tick.js";
 
 export interface TickOptions {
   maxOrders?: number;
@@ -18,6 +23,8 @@ export interface TickOptions {
   dryRun?: boolean;
   now?: () => number;
   log?: (line: string) => void;
+  /** Testnet-only smart-account pass. Off unless provided by the explicit env flag. */
+  smartAccount?: SmartAccountTickOptions;
 }
 
 export interface TickSummary {
@@ -28,6 +35,7 @@ export interface TickSummary {
   pending: number;
   notDue: number;
   triggerWaiting: number;
+  smartAccount?: SmartAccountTickSummary;
 }
 
 function shortError(err: unknown, max = 160): string {
@@ -330,6 +338,16 @@ export async function tick(db: Db, chain: ChainCtx, opts: TickOptions = {}): Pro
       }
       summary.waiting += 1;
     }
+  }
+
+  // 9. Optional testnet-only smart-account pass (OpenZeppelin policy prototype).
+  if (opts.smartAccount) {
+    const smartLog = opts.smartAccount.log ?? ((line: string) => log(`smart-account: ${line}`));
+    summary.smartAccount = await runSmartAccountTick(chain, {
+      ...opts.smartAccount,
+      now: opts.smartAccount.now ?? opts.now,
+      log: smartLog,
+    });
   }
 
   return summary;

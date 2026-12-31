@@ -1,5 +1,6 @@
 import { loadDeployment } from "@autopilot/sdk";
 import { loadEnv } from "./env.js";
+import { loadSmartAccountTickConfig } from "./smart-account-env.js";
 import { openStore } from "./db.js";
 import { createChainCtx } from "./chain.js";
 import { tick } from "./loop.js";
@@ -7,6 +8,7 @@ import { discoverVaults } from "./sync.js";
 
 async function main(): Promise<void> {
   const env = loadEnv();
+  const smartAccount = loadSmartAccountTickConfig();
   const deployment = loadDeployment();
   const db = await openStore({ dataDir: env.DATA_DIR, databaseUrl: env.DATABASE_URL });
   console.log(
@@ -22,6 +24,11 @@ async function main(): Promise<void> {
     `[keeper] started for ${chain.keeper.publicKey()} every ${env.KEEPER_INTERVAL_MS} ms` +
       (env.KEEPER_DRY_RUN === 1 ? " (dry run)" : ""),
   );
+  if (smartAccount) {
+    console.log(
+      `[keeper] smart-account tick enabled (testnet only): account ${smartAccount.config.smartAccount}, policy ${smartAccount.policy}`,
+    );
+  }
 
   let running = false;
   const runTick = async (): Promise<void> => {
@@ -40,6 +47,7 @@ async function main(): Promise<void> {
         maxOrderXlm: env.DEMO_MAX_ORDER_XLM,
         dryRun: env.KEEPER_DRY_RUN === 1,
         log: (line) => console.log(`[keeper] ${line}`),
+        smartAccount: smartAccount ?? undefined,
       });
       console.log(`[keeper] tick ${JSON.stringify(summary)}`);
     } catch (err) {
