@@ -9,6 +9,7 @@ crate-type = ["cdylib", "rlib"]
 
 [dependencies]
 soroban-sdk = "=30.0.0"
+stellar-accounts = { git = "https://github.com/OpenZeppelin/stellar-contracts", rev = "e330dec8ca6091cb837e7ce86ac49cf4e006f4b7" }
 
 [dev-dependencies]
 soroban-sdk = { version = "=30.0.0", features = ["testutils"] }

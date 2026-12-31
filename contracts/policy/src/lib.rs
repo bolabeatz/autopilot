@@ -6,17 +6,24 @@ extern crate std;
 #[cfg(test)]
 mod test;
 
+use soroban_sdk::auth::{Context, ContractContext};
 use soroban_sdk::token::TokenClient;
 use soroban_sdk::xdr::FromXdr;
 use soroban_sdk::{
-    contract, contracterror, contractimpl, contracttype, vec, Address, Bytes, BytesN, Env,
-    IntoVal, Symbol, Vec,
+    contract, contracterror, contractimpl, contracttype, panic_with_error, vec, Address, Bytes,
+    BytesN, Env, IntoVal, Symbol, TryFromVal, Val, Vec,
+};
+use stellar_accounts::{
+    policies::Policy,
+    smart_account::{ContextRule, ContextRuleType, Signer},
 };
 
-/// Testnet-only prototype. No deploy, no real funds, no smart-account wiring yet.
+/// Testnet-only prototype wired to OpenZeppelin's `Policy` trait in tests. No deploy,
+/// no real funds.
 pub const MIN_ORDER_AMOUNT: i128 = 10_000_000;
 pub const MIN_INTERVAL_SECS: u64 = 60;
 pub const MAX_SLIPPAGE_BPS: u32 = 200;
+pub const MAX_KEEPER_FEE_BPS: u32 = 100;
 pub const MAX_ORACLE_AGE_SECS: u64 = 300;
 pub const MAX_SWAP_HOPS: u32 = 4;
 pub const ORACLE_DECIMALS: u32 = 7;
@@ -51,9 +58,16 @@ pub enum Error {
     InvalidTarget = 15,
     InvalidFunction = 16,
     InvalidSwapChain = 17,
-    OrderExhausted = 18,
-    Reentrancy = 19,
-    InvalidAccount = 20,
+    Reentrancy = 18,
+    InvalidAccount = 19,
+    InvalidKeeperFee = 20,
+    InvalidFeeToken = 21,
+    InvalidFeeRecipient = 22,
+    FeeAboveCap = 23,
+    FeeNotAvailable = 24,
+    AlreadyInstalled = 25,
+    NotInstalled = 26,
+    InvalidContext = 27,
 }
 
 #[contracttype]
@@ -67,6 +81,7 @@ pub struct PolicyConfig {
     pub oracle: Address,
     pub max_slippage_bps: u32,
     pub max_oracle_age_secs: u64,
+    pub keeper_fee_bps: u32,
 }
 
 #[contracttype]
@@ -88,8 +103,17 @@ pub struct DcaRule {
     pub next_run_at: u64,
     pub expires_at: u64,
     pub max_slippage_bps: u32,
+    /// The only fee recipient this rule allows.
+    pub keeper_fee_to: Address,
     pub status: RuleStatus,
-    pub created_at: u64,
+}
+
+#[contracttype]
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct PendingFee {
+    pub token: Address,
+    pub recipient: Address,
+    pub max_amount: i128,
 }
 
 #[contracttype]
@@ -97,8 +121,11 @@ pub struct DcaRule {
 pub enum DataKey {
     Config,
     Rule,
+    PendingFee,
     Paused,
     Locked,
+    InstalledSwapRule,
+    InstalledFeeRule(Address),
 }
 
 /// SEP-40 oracle asset key. Matches the Autopilot oracle's type layout.
@@ -116,12 +143,13 @@ pub struct PriceData {
     pub timestamp: u64,
 }
 
-/// One DCA rule policy prototype for a single smart account.
+/// One DCA rule policy for a single OpenZeppelin smart account.
 ///
 /// The smart account holds the funds. The owner authorizes rule changes through
-/// the smart account address. `enforce` models the check that a smart account's
-/// auth path would run before a router call; it is not wired to CAP-71 or to
-/// OpenZeppelin's Policy trait yet. Do not deploy this contract as is.
+/// the smart account address. The policy implements OpenZeppelin's `Policy`
+/// trait so the account's own authorization path calls it for the router swap
+/// and for a bounded keeper fee transfer. It is still a testnet-only prototype:
+/// do not deploy this contract as is.
 #[contract]
 pub struct SmartAccountDcaPolicy;
 
@@ -135,12 +163,16 @@ impl SmartAccountDcaPolicy {
         oracle: Address,
         max_slippage_bps: u32,
         max_oracle_age_secs: u64,
+        keeper_fee_bps: u32,
     ) -> Result<(), Error> {
         if max_slippage_bps > MAX_SLIPPAGE_BPS {
             return Err(Error::InvalidSlippage);
         }
         if max_oracle_age_secs == 0 || max_oracle_age_secs > MAX_ORACLE_AGE_SECS {
             return Err(Error::InvalidAmount);
+        }
+        if keeper_fee_bps > MAX_KEEPER_FEE_BPS {
+            return Err(Error::InvalidKeeperFee);
         }
         let testnet_usdc = Address::from_str(&env, TESTNET_USDC_SAC);
         if quote_asset != testnet_usdc {
@@ -154,6 +186,7 @@ impl SmartAccountDcaPolicy {
             oracle,
             max_slippage_bps,
             max_oracle_age_secs,
+            keeper_fee_bps,
         };
         env.storage().instance().set(&DataKey::Config, &config);
         env.storage().instance().set(&DataKey::Paused, &false);
@@ -180,6 +213,7 @@ impl SmartAccountDcaPolicy {
         interval_secs: u64,
         max_slippage_bps: u32,
         expires_at: u64,
+        keeper_fee_to: Address,
     ) -> Result<(), Error> {
         let config = Self::load_config(&env);
         config.account.require_auth();
@@ -193,12 +227,15 @@ impl SmartAccountDcaPolicy {
         if interval_secs < MIN_INTERVAL_SECS {
             return Err(Error::InvalidInterval);
         }
-        if max_slippage_bps > config.max_slippage_bps || max_slippage_bps > MAX_SLIPPAGE_BPS {
+        if max_slippage_bps > config.max_slippage_bps {
             return Err(Error::InvalidSlippage);
         }
         let now = env.ledger().timestamp();
         if expires_at != 0 && expires_at <= now {
             return Err(Error::Expired);
+        }
+        if keeper_fee_to == config.account || keeper_fee_to == env.current_contract_address() {
+            return Err(Error::InvalidFeeRecipient);
         }
         if let Some(rule) = Self::maybe_load_rule(&env) {
             if rule.status == RuleStatus::Active {
@@ -215,8 +252,8 @@ impl SmartAccountDcaPolicy {
             next_run_at,
             expires_at,
             max_slippage_bps,
+            keeper_fee_to,
             status: RuleStatus::Active,
-            created_at: now,
         };
         Self::save_rule(&env, &rule);
         Ok(())
@@ -245,118 +282,6 @@ impl SmartAccountDcaPolicy {
     }
 
     // ------------------------------------------------------------------
-    // Policy check entry (prototype only; meant to run inside auth)
-    // ------------------------------------------------------------------
-
-    /// Check a proposed DCA swap against the rule and advance the rule.
-    ///
-    /// `user`, `target`, `fn_name`, `swap_chain_xdr`, `in_amount` and `min_out`
-    /// model the router call that the smart account would authorize. The rule
-    /// fixes the account, pair, amount and interval, so the caller cannot pick
-    /// them. This entry has no auth in the prototype and must not be deployed
-    /// directly.
-    #[allow(clippy::too_many_arguments)]
-    pub fn enforce(
-        env: Env,
-        user: Address,
-        target: Address,
-        fn_name: Symbol,
-        swap_chain_xdr: Bytes,
-        in_amount: i128,
-        min_out: i128,
-    ) -> Result<(), Error> {
-        let config = Self::load_config(&env);
-        if env
-            .storage()
-            .instance()
-            .get::<DataKey, bool>(&DataKey::Paused)
-            .unwrap_or(false)
-        {
-            return Err(Error::Paused);
-        }
-        if env
-            .storage()
-            .instance()
-            .get::<DataKey, bool>(&DataKey::Locked)
-            .unwrap_or(false)
-        {
-            return Err(Error::Reentrancy);
-        }
-        env.storage().instance().set(&DataKey::Locked, &true);
-
-        let mut rule = Self::load_rule(&env)?;
-        if rule.status != RuleStatus::Active {
-            return Err(Error::RuleNotActive);
-        }
-        let now = env.ledger().timestamp();
-        if rule.expires_at != 0 && now > rule.expires_at {
-            return Err(Error::Expired);
-        }
-        if now < rule.next_run_at {
-            return Err(Error::NotDue);
-        }
-        if rule.remaining_in < rule.amount_in {
-            return Err(Error::OrderExhausted);
-        }
-        if user != config.account {
-            return Err(Error::InvalidAccount);
-        }
-        if target != config.router {
-            return Err(Error::InvalidTarget);
-        }
-        if fn_name != Symbol::new(&env, "swap_chained") {
-            return Err(Error::InvalidFunction);
-        }
-        if in_amount != rule.amount_in {
-            return Err(Error::InvalidAmount);
-        }
-        let sell_xlm = Self::check_pair(&config, &rule.token_in, &rule.token_out)?;
-
-        let (price7, updated_at) = Self::read_price_7(&env, &config.oracle)?;
-        Self::ensure_fresh(now, updated_at, config.max_oracle_age_secs)?;
-
-        let slippage_bps = if rule.max_slippage_bps < config.max_slippage_bps {
-            rule.max_slippage_bps
-        } else {
-            config.max_slippage_bps
-        };
-        let floor = Self::oracle_floor(rule.amount_in, price7, sell_xlm, slippage_bps)?;
-        if min_out <= 0 {
-            return Err(Error::InvalidAmount);
-        }
-        if min_out < floor {
-            return Err(Error::SlippageTooHigh);
-        }
-
-        let balance = TokenClient::new(&env, &rule.token_in).balance(&config.account);
-        if balance < rule.amount_in {
-            return Err(Error::InsufficientBalance);
-        }
-
-        let chain: Vec<(Vec<Address>, BytesN<32>, Address)> =
-            FromXdr::from_xdr(&env, &swap_chain_xdr).map_err(|_| Error::InvalidSwapChain)?;
-        Self::validate_swap_chain(&chain, &rule.token_in, &rule.token_out)?;
-
-        rule.remaining_in = rule
-            .remaining_in
-            .checked_sub(rule.amount_in)
-            .ok_or(Error::MathOverflow)?;
-        rule.next_run_at = rule
-            .next_run_at
-            .checked_add(rule.interval_secs)
-            .ok_or(Error::MathOverflow)?;
-        if rule.remaining_in < rule.amount_in {
-            rule.status = RuleStatus::Completed;
-        }
-        Self::save_rule(&env, &rule);
-        env.storage().instance().set(&DataKey::Locked, &false);
-        env.storage()
-            .instance()
-            .extend_ttl(TTL_THRESHOLD_LEDGERS, TTL_EXTEND_TO_LEDGERS);
-        Ok(())
-    }
-
-    // ------------------------------------------------------------------
     // Views
     // ------------------------------------------------------------------
 
@@ -376,7 +301,351 @@ impl SmartAccountDcaPolicy {
     }
 }
 
+#[contractimpl]
+impl Policy for SmartAccountDcaPolicy {
+    type AccountParams = Val;
+
+    fn enforce(
+        e: &Env,
+        context: Context,
+        _authenticated_signers: Vec<Signer>,
+        context_rule: ContextRule,
+        smart_account: Address,
+    ) {
+        if let Err(err) = Self::enforce_policy(e, context, &context_rule, &smart_account) {
+            panic_with_error!(e, err);
+        }
+    }
+
+    fn install(
+        e: &Env,
+        _install_params: Self::AccountParams,
+        context_rule: ContextRule,
+        smart_account: Address,
+    ) {
+        if let Err(err) = Self::install_policy(e, &context_rule, &smart_account) {
+            panic_with_error!(e, err);
+        }
+    }
+
+    fn uninstall(e: &Env, context_rule: ContextRule, smart_account: Address) {
+        if let Err(err) = Self::uninstall_policy(e, &context_rule, &smart_account) {
+            panic_with_error!(e, err);
+        }
+    }
+}
+
 impl SmartAccountDcaPolicy {
+    fn install_policy(
+        env: &Env,
+        context_rule: &ContextRule,
+        smart_account: &Address,
+    ) -> Result<(), Error> {
+        let config = Self::load_config(env);
+        if smart_account != &config.account {
+            return Err(Error::InvalidAccount);
+        }
+        smart_account.require_auth();
+        let key = match &context_rule.context_type {
+            ContextRuleType::CallContract(target) if target == &config.router => {
+                DataKey::InstalledSwapRule
+            }
+            ContextRuleType::CallContract(target)
+                if target == &config.xlm || target == &config.quote_asset =>
+            {
+                DataKey::InstalledFeeRule(target.clone())
+            }
+            _ => return Err(Error::InvalidContext),
+        };
+        if env.storage().instance().has(&key) {
+            return Err(Error::AlreadyInstalled);
+        }
+        env.storage().instance().set(&key, &context_rule.id);
+        env.storage()
+            .instance()
+            .extend_ttl(TTL_THRESHOLD_LEDGERS, TTL_EXTEND_TO_LEDGERS);
+        Ok(())
+    }
+
+    fn uninstall_policy(
+        env: &Env,
+        context_rule: &ContextRule,
+        smart_account: &Address,
+    ) -> Result<(), Error> {
+        let config = Self::load_config(env);
+        if smart_account != &config.account {
+            return Err(Error::InvalidAccount);
+        }
+        smart_account.require_auth();
+        let key = match &context_rule.context_type {
+            ContextRuleType::CallContract(target) if target == &config.router => {
+                DataKey::InstalledSwapRule
+            }
+            ContextRuleType::CallContract(target)
+                if target == &config.xlm || target == &config.quote_asset =>
+            {
+                DataKey::InstalledFeeRule(target.clone())
+            }
+            _ => return Err(Error::NotInstalled),
+        };
+        let installed: Option<u32> = env.storage().instance().get(&key);
+        if installed != Some(context_rule.id) {
+            return Err(Error::NotInstalled);
+        }
+        env.storage().instance().remove(&key);
+        env.storage()
+            .instance()
+            .extend_ttl(TTL_THRESHOLD_LEDGERS, TTL_EXTEND_TO_LEDGERS);
+        Ok(())
+    }
+
+    fn enforce_policy(
+        env: &Env,
+        context: Context,
+        context_rule: &ContextRule,
+        smart_account: &Address,
+    ) -> Result<(), Error> {
+        let config = Self::load_config(env);
+        if smart_account != &config.account {
+            return Err(Error::InvalidAccount);
+        }
+        smart_account.require_auth();
+        let Context::Contract(ContractContext {
+            contract,
+            fn_name,
+            args,
+        }) = context
+        else {
+            return Err(Error::InvalidContext);
+        };
+        if contract == config.router {
+            let installed: u32 = env
+                .storage()
+                .instance()
+                .get(&DataKey::InstalledSwapRule)
+                .ok_or(Error::NotInstalled)?;
+            if installed != context_rule.id
+                || context_rule.context_type != ContextRuleType::CallContract(config.router.clone())
+            {
+                return Err(Error::InvalidContext);
+            }
+            if fn_name != Symbol::new(env, "swap_chained") {
+                return Err(Error::InvalidFunction);
+            }
+            if args.len() != 5 {
+                return Err(Error::InvalidContext);
+            }
+            let user: Address = Self::context_arg(env, &args, 0)?;
+            let swap_chain_xdr: Bytes = Self::context_arg(env, &args, 1)?;
+            let token_in: Address = Self::context_arg(env, &args, 2)?;
+            let in_amount_u: u128 = Self::context_arg(env, &args, 3)?;
+            let min_out_u: u128 = Self::context_arg(env, &args, 4)?;
+            let in_amount = i128::try_from(in_amount_u).map_err(|_| Error::InvalidAmount)?;
+            let min_out = i128::try_from(min_out_u).map_err(|_| Error::InvalidAmount)?;
+            Self::enforce_swap(
+                env,
+                &config,
+                &user,
+                &contract,
+                &fn_name,
+                &swap_chain_xdr,
+                &token_in,
+                in_amount,
+                min_out,
+            )
+        } else if contract == config.xlm || contract == config.quote_asset {
+            let key = DataKey::InstalledFeeRule(contract.clone());
+            let installed: u32 = env
+                .storage()
+                .instance()
+                .get(&key)
+                .ok_or(Error::NotInstalled)?;
+            if installed != context_rule.id
+                || context_rule.context_type != ContextRuleType::CallContract(contract.clone())
+            {
+                return Err(Error::InvalidContext);
+            }
+            if fn_name != Symbol::new(env, "transfer") {
+                return Err(Error::InvalidFunction);
+            }
+            if args.len() != 3 {
+                return Err(Error::InvalidContext);
+            }
+            let from: Address = Self::context_arg(env, &args, 0)?;
+            let recipient: Address = Self::context_arg(env, &args, 1)?;
+            let amount: i128 = Self::context_arg(env, &args, 2)?;
+            Self::enforce_fee(env, &config, &from, &contract, &recipient, amount)
+        } else {
+            Err(Error::InvalidTarget)
+        }
+    }
+
+    fn context_arg<T: TryFromVal<Env, Val>>(
+        env: &Env,
+        args: &Vec<Val>,
+        index: u32,
+    ) -> Result<T, Error> {
+        let value = args.get(index).ok_or(Error::InvalidContext)?;
+        T::try_from_val(env, &value).map_err(|_| Error::InvalidContext)
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn enforce_swap(
+        env: &Env,
+        config: &PolicyConfig,
+        user: &Address,
+        target: &Address,
+        fn_name: &Symbol,
+        swap_chain_xdr: &Bytes,
+        token_in: &Address,
+        in_amount: i128,
+        min_out: i128,
+    ) -> Result<(), Error> {
+        if env
+            .storage()
+            .instance()
+            .get::<DataKey, bool>(&DataKey::Paused)
+            .unwrap_or(false)
+        {
+            return Err(Error::Paused);
+        }
+        if env
+            .storage()
+            .instance()
+            .get::<DataKey, bool>(&DataKey::Locked)
+            .unwrap_or(false)
+        {
+            return Err(Error::Reentrancy);
+        }
+        env.storage().instance().set(&DataKey::Locked, &true);
+
+        let mut rule = Self::load_rule(env)?;
+        if rule.status != RuleStatus::Active {
+            return Err(Error::RuleNotActive);
+        }
+        let now = env.ledger().timestamp();
+        if rule.expires_at != 0 && now > rule.expires_at {
+            return Err(Error::Expired);
+        }
+        if now < rule.next_run_at {
+            return Err(Error::NotDue);
+        }
+        if user != &config.account {
+            return Err(Error::InvalidAccount);
+        }
+        if target != &config.router {
+            return Err(Error::InvalidTarget);
+        }
+        if fn_name != &Symbol::new(env, "swap_chained") {
+            return Err(Error::InvalidFunction);
+        }
+        if token_in != &rule.token_in {
+            return Err(Error::InvalidSwapChain);
+        }
+        if in_amount != rule.amount_in {
+            return Err(Error::InvalidAmount);
+        }
+        let sell_xlm = Self::check_pair(config, &rule.token_in, &rule.token_out)?;
+
+        let (price7, updated_at) = Self::read_price_7(env, &config.oracle)?;
+        Self::ensure_fresh(now, updated_at, config.max_oracle_age_secs)?;
+
+        let floor = Self::oracle_floor(rule.amount_in, price7, sell_xlm, rule.max_slippage_bps)?;
+        if min_out <= 0 {
+            return Err(Error::InvalidAmount);
+        }
+        if min_out < floor {
+            return Err(Error::SlippageTooHigh);
+        }
+        let fee_cap = min_out
+            .checked_mul(config.keeper_fee_bps as i128)
+            .ok_or(Error::MathOverflow)?
+            / 10_000;
+        let net_after_fee = min_out.checked_sub(fee_cap).ok_or(Error::MathOverflow)?;
+        if net_after_fee < floor {
+            return Err(Error::SlippageTooHigh);
+        }
+
+        let balance = TokenClient::new(env, &rule.token_in).balance(&config.account);
+        if balance < rule.amount_in {
+            return Err(Error::InsufficientBalance);
+        }
+
+        let chain: Vec<(Vec<Address>, BytesN<32>, Address)> =
+            FromXdr::from_xdr(env, swap_chain_xdr).map_err(|_| Error::InvalidSwapChain)?;
+        Self::validate_swap_chain(&chain, &rule.token_in, &rule.token_out)?;
+
+        rule.remaining_in = rule
+            .remaining_in
+            .checked_sub(rule.amount_in)
+            .ok_or(Error::MathOverflow)?;
+        rule.next_run_at = rule
+            .next_run_at
+            .checked_add(rule.interval_secs)
+            .ok_or(Error::MathOverflow)?;
+        if rule.remaining_in < rule.amount_in {
+            rule.status = RuleStatus::Completed;
+        }
+        Self::save_rule(env, &rule);
+        if fee_cap > 0 {
+            let pending = PendingFee {
+                token: rule.token_out.clone(),
+                recipient: rule.keeper_fee_to.clone(),
+                max_amount: fee_cap,
+            };
+            env.storage()
+                .persistent()
+                .set(&DataKey::PendingFee, &pending);
+            env.storage().persistent().extend_ttl(
+                &DataKey::PendingFee,
+                TTL_THRESHOLD_LEDGERS,
+                TTL_EXTEND_TO_LEDGERS,
+            );
+        } else {
+            env.storage().persistent().remove(&DataKey::PendingFee);
+        }
+        env.storage().instance().set(&DataKey::Locked, &false);
+        env.storage()
+            .instance()
+            .extend_ttl(TTL_THRESHOLD_LEDGERS, TTL_EXTEND_TO_LEDGERS);
+        Ok(())
+    }
+
+    fn enforce_fee(
+        env: &Env,
+        config: &PolicyConfig,
+        from: &Address,
+        token: &Address,
+        recipient: &Address,
+        amount: i128,
+    ) -> Result<(), Error> {
+        if from != &config.account {
+            return Err(Error::InvalidAccount);
+        }
+        if amount <= 0 {
+            return Err(Error::InvalidAmount);
+        }
+        let pending: PendingFee = env
+            .storage()
+            .persistent()
+            .get(&DataKey::PendingFee)
+            .ok_or(Error::FeeNotAvailable)?;
+        if token != &pending.token {
+            return Err(Error::InvalidFeeToken);
+        }
+        if recipient != &pending.recipient {
+            return Err(Error::InvalidFeeRecipient);
+        }
+        if amount > pending.max_amount {
+            return Err(Error::FeeAboveCap);
+        }
+        env.storage().persistent().remove(&DataKey::PendingFee);
+        env.storage()
+            .instance()
+            .extend_ttl(TTL_THRESHOLD_LEDGERS, TTL_EXTEND_TO_LEDGERS);
+        Ok(())
+    }
+
     fn load_config(env: &Env) -> PolicyConfig {
         env.storage()
             .instance()
