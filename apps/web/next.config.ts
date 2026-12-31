@@ -16,6 +16,7 @@ const nextConfig: NextConfig = {
     "/api/**": ["../../deployments/testnet.json"],
     "/app": ["../../deployments/testnet.json"],
     "/app/**": ["../../deployments/testnet.json"],
+    "/keepers": ["../../deployments/testnet.json"],
   },
   // Keep the old video URLs working after the rename to demo.mp4 and demo.jpg.
   async rewrites() {

@@ -135,6 +135,9 @@ export default function HomePage() {
           <a href="#faq" className="hidden text-body transition-colors hover:text-ink md:inline">
             Questions
           </a>
+          <ProgressLink href="/keepers" className="hidden text-body transition-colors hover:text-ink md:inline">
+            Keepers
+          </ProgressLink>
           <ProgressLink href="/app" className={BTN}>
             Open the app
           </ProgressLink>
@@ -410,7 +413,12 @@ checked    due time · oracle age · slippage floor · real output`}
             <p className="font-semibold tracking-[-0.03em]">Autopilot</p>
             <p className="mt-0.5 text-sm text-quiet">Set-and-forget orders on Stellar testnet. Test funds only.</p>
           </div>
-          <p className="text-sm text-quiet">Stellar Hacks: Full Orbit · MIT License</p>
+          <div className="flex flex-wrap items-center gap-4 text-sm text-quiet">
+            <ProgressLink href="/keepers" className="text-info underline underline-offset-2">
+              Keeper guide and fees
+            </ProgressLink>
+            <span>Stellar Hacks: Full Orbit · MIT License</span>
+          </div>
         </div>
       </footer>
     </div>
