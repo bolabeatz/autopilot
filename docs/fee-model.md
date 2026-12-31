@@ -40,6 +40,8 @@ The keeper's soft guard `DEMO_MAX_ORDER_XLM` (default 1,000 XLM on testnet) limi
 
 - On testnet, fees are paid in testnet assets with no market value. They prove the payment path works; they are not revenue.
 - The fee path is covered by contract tests (fee is paid to `fee_to`; owner net stays at or above the floor after the fee; fee above the cap is rejected) and by testnet fills in `docs/evidence.md`.
+- Two project-run testnet keeper keys have testnet fills and fees: `GCXM2DAD…NL6B` earned `0.3375009` XLM on one fill, and `GB23QFKB…M3SZ` earned `0.4862007` XLM + `0.0412265` USDC on four fills. The project runs both keys; they are not outside keepers. Network fees are paid by each keeper in XLM. Testnet USDC has no value.
+- Live public view: <https://autopilot-stellar.up.railway.app/keepers>. It reads `order_executed` fees from chain events and the transaction signer from Horizon. It is a read-only testnet dashboard, not revenue reporting.
 - The fee is fixed at 25 bps by the factory. The contracts do not support changing the rate after deploy, splitting the fee with a protocol treasury, or charging a subscription.
 
 ## What is needed for a real revenue model
@@ -49,7 +51,7 @@ These are not built, and most need a mainnet decision and an audit first:
 1. A mainnet deployment after an independent audit. The current contracts are testnet only and pinned to the testnet XLM SAC address.
 2. A decision on the rate on mainnet: keep 25 bps, or set a different factory rate at deploy (up to 100 bps).
 3. If the project itself should earn revenue, a protocol fee split in the vault would be needed: a second fee share to a treasury address, still taking the fee from the output and keeping the owner's net at or above the oracle floor. This changes the contract and needs tests and an audit.
-4. Evidence that outside keepers actually run: two or more independent keeper operators, with public addresses and fill transactions they signed. See `docs/keeper-operators.md` for how any operator can run one.
+4. Sustained outside operation: two separate project-run testnet keys have testnet fills now, with public addresses, fees and transactions in `docs/evidence.md`. They are not outside keepers. Real revenue still needs actual outside operators, mainnet, and an independent audit. See `docs/keeper-operators.md` for how any operator can run one.
 
 ## Limits
 
