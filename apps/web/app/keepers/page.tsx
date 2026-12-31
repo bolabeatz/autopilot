@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { TESTNET_USDC_SAC, TESTNET_XLM_SAC } from "@autopilot/sdk";
 import NetworkBadge from "@/components/NetworkBadge";
 import ProgressLink from "@/components/ProgressLink";
 import SiteHeader from "@/components/SiteHeader";
@@ -18,24 +19,22 @@ export const dynamic = "force-dynamic";
 const GUIDE_LINK = "https://github.com/bolabeatz/autopilot/blob/main/docs/keeper-operators.md";
 const FEE_MODEL_LINK = "https://github.com/bolabeatz/autopilot/blob/main/docs/fee-model.md";
 
-function tokenCode(token: string, xlm: string, usdc: string): string {
-  if (token === xlm) return "XLM";
-  if (token === usdc) return "USDC";
+function tokenCode(token: string): string {
+  if (token === TESTNET_XLM_SAC) return "XLM";
+  if (token === TESTNET_USDC_SAC) return "USDC";
   return "token";
 }
 
-function pairText(fill: KeeperFill, xlm: string, usdc: string): string {
-  const inCode = tokenCode(fill.tokenIn, xlm, usdc);
-  const outCode = tokenCode(fill.tokenOut, xlm, usdc);
-  return `${inCode} → ${outCode}`;
+function pairText(fill: KeeperFill): string {
+  return `${tokenCode(fill.tokenIn)} → ${tokenCode(fill.tokenOut)}`;
 }
 
-function feeText(fill: KeeperFill, xlm: string, usdc: string): string {
-  return `${formatUnits(fill.fee, 7, 7)} ${tokenCode(fill.tokenOut, xlm, usdc)}`;
+function feeText(fill: KeeperFill): string {
+  return `${formatUnits(fill.fee, 7, 7)} ${tokenCode(fill.tokenOut)}`;
 }
 
-function amountText(raw: bigint, token: string, xlm: string, usdc: string): string {
-  return `${formatUnits(raw, 7, 4)} ${tokenCode(token, xlm, usdc)}`;
+function amountText(raw: bigint, token: string): string {
+  return `${formatUnits(raw, 7, 4)} ${tokenCode(token)}`;
 }
 
 function keeperPill(kind: "host" | "project" | "other"): string {
@@ -47,13 +46,9 @@ function keeperPill(kind: "host" | "project" | "other"): string {
 function KeeperRow({
   row,
   fills,
-  xlm,
-  usdc,
 }: {
   row: KeeperStats;
   fills: KeeperFill[];
-  xlm: string;
-  usdc: string;
 }) {
   const latest = fills.find((f) => (f.keeper ?? "none") === (row.address ?? "none"));
   return (
@@ -100,8 +95,6 @@ function KeeperRow({
 }
 
 function DashboardBody({ data }: { data: KeeperDashboard }) {
-  const xlm = "CDLZFC3SYJYDZT7K67VZ75HPJVIEUVNIXF47ZG2FB2RMQQVU2HHGCYSC";
-  const usdc = "CBIELTK6YBZJU5UP2WWQEUCYKLPU6AUNZ2BQ4WWFEIE3USCIHMXQDAMA";
   const projectKeys = data.keepers.filter((k) => k.kind === "project");
   return (
     <>
@@ -117,8 +110,8 @@ function DashboardBody({ data }: { data: KeeperDashboard }) {
           <p className="label text-quiet">Project-run testnet keys</p>
           <p className="num mt-2 text-4xl font-semibold tracking-[-0.04em]">{data.projectKeys}</p>
           <p className="mt-2 text-xs leading-relaxed text-quiet">
-            {data.projectFills} fills signed by two separate project testnet keys, not the Railway
-            host key. These keys are not outside keepers.
+            {data.projectFills} fills signed by project testnet keys other than the Railway host key.
+            These keys are not outside keepers.
           </p>
         </div>
         <div className={`${CARD} p-5`}>
@@ -150,7 +143,7 @@ function DashboardBody({ data }: { data: KeeperDashboard }) {
               {k.feesUsdc > 0n ? ` + ${formatUnits(k.feesUsdc, 7, 7)} USDC` : ""}.{" "}
             </span>
           ))}
-          The project runs both testnet keys. They use separate keys, `DATA_DIR`, and network fees.
+          The project runs these testnet keys. They use separate keys, `DATA_DIR`, and network fees.
           They are not outside keepers. The vault pays the fee to the address the signer names as
           `fee_to`.
         </div>
@@ -163,8 +156,9 @@ function DashboardBody({ data }: { data: KeeperDashboard }) {
         </div>
         <p className="mt-3 text-sm leading-relaxed text-body">
           Fees come from the vault&apos;s `order_executed` event. The signer is the transaction source
-          account from Horizon. Network fees are paid in XLM by that signer and are not income.
-          Scanned {timeText(data.scannedAt)}.
+          account from Horizon. Network fees are paid in XLM by that signer and are not income. If
+          Horizon has no data for a fill, the signer shows as unknown and the network fee is blank.
+          Scanned {timeText(data.scannedAt)}; cached up to 60 seconds.
         </p>
         <div className="mt-5 overflow-x-auto rounded-[18px] border border-line">
           <table className="w-full min-w-[980px] text-left text-sm">
@@ -180,13 +174,7 @@ function DashboardBody({ data }: { data: KeeperDashboard }) {
             </thead>
             <tbody className="divide-y divide-line bg-card">
               {data.keepers.map((row) => (
-                <KeeperRow
-                  key={row.address ?? "none"}
-                  row={row}
-                  fills={data.fills}
-                  xlm={xlm}
-                  usdc={usdc}
-                />
+                <KeeperRow key={row.address ?? "none"} row={row} fills={data.fills} />
               ))}
             </tbody>
           </table>
@@ -221,7 +209,7 @@ function DashboardBody({ data }: { data: KeeperDashboard }) {
               {data.fills.map((fill) => {
                 const kind = keeperKind(fill.keeper);
                 return (
-                  <tr key={`${fill.txHash}:${fill.orderId}`} className="align-top">
+                  <tr key={`${fill.vault}:${fill.txHash}:${fill.orderId}`} className="align-top">
                     <td className="mono whitespace-nowrap px-3.5 py-3 text-xs">{timeText(fill.at)}</td>
                     <td className="px-3.5 py-3 text-xs">
                       <span className={keeperPill(kind)}>{keeperLabel(fill.keeper)}</span>
@@ -230,14 +218,14 @@ function DashboardBody({ data }: { data: KeeperDashboard }) {
                       ) : null}
                     </td>
                     <td className="mono px-3.5 py-3 text-xs">#{fill.orderId.toString()}</td>
-                    <td className="px-3.5 py-3 text-xs">{pairText(fill, xlm, usdc)}</td>
+                    <td className="px-3.5 py-3 text-xs">{pairText(fill)}</td>
                     <td className="mono num px-3.5 py-3 text-xs">
-                      {amountText(fill.amountIn, fill.tokenIn, xlm, usdc)}
+                      {amountText(fill.amountIn, fill.tokenIn)}
                     </td>
                     <td className="mono num px-3.5 py-3 text-xs">
-                      {amountText(fill.amountOut, fill.tokenOut, xlm, usdc)}
+                      {amountText(fill.amountOut, fill.tokenOut)}
                     </td>
-                    <td className="mono num px-3.5 py-3 text-xs">{feeText(fill, xlm, usdc)}</td>
+                    <td className="mono num px-3.5 py-3 text-xs">{feeText(fill)}</td>
                     <td className="mono num px-3.5 py-3 text-xs">
                       {fill.networkFee ? `${formatUnits(fill.networkFee, 7, 7)} XLM` : "—"}
                     </td>
@@ -272,9 +260,6 @@ export default async function KeepersPage() {
     error = err instanceof Error ? err.message : String(err);
   }
 
-  const xlm = "CDLZFC3SYJYDZT7K67VZ75HPJVIEUVNIXF47ZG2FB2RMQQVU2HHGCYSC";
-  const usdc = "CBIELTK6YBZJU5UP2WWQEUCYKLPU6AUNZ2BQ4WWFEIE3USCIHMXQDAMA";
-
   return (
     <div className="min-h-screen bg-page">
       <NetworkBadge />
@@ -300,7 +285,8 @@ export default async function KeepersPage() {
         <p className="mt-5 max-w-2xl text-lg leading-relaxed text-body">
           Autopilot has no keeper allowlist. Any funded testnet account can call `execute` when a
           rule is due or a trigger fires. The vault checks the rule and pays the 25 bps fee to the
-          address you name. This page shows live fills and fees, then shows you how to join.
+          address you name. This page shows recent testnet fills and fees from chain events, then
+          shows you how to join.
         </p>
         <div className="mt-6 flex flex-wrap gap-3">
           <a href="#guide" className={BTN}>
@@ -351,7 +337,7 @@ cp .env.example .env`}
               </p>
               <pre className="mono mt-2 overflow-x-auto rounded-[18px] bg-canvas p-4 text-xs leading-6">
 {`KEEPER_SECRET=S...your-testnet-key...
-DATA_DIR=./data-keeper2
+DATA_DIR=./data-my-keeper
 KEEPER_INTERVAL_MS=15000
 DEMO_MAX_ORDER_XLM=1000`}
               </pre>
@@ -375,7 +361,7 @@ KEEPER_DRY_RUN=1 npm run keeper`}
                 <ul className="mt-2 space-y-2 text-sm leading-relaxed text-body">
                   <li>· Reads vaults from the factory and watches active orders.</li>
                   <li>· Reads the oracle price and a fresh Aquarius quote.</li>
-                  <li>· Calls `execute(fee_to, order_id, min_out, route)` with `fee_to` set to its own public key.</li>
+                  <li>· Calls `execute(fee_to, order_id, min_out, swap_chain_xdr)` with `fee_to` set to its own public key.</li>
                   <li>· Pays the Stellar network fee in XLM. The vault pays the 25 bps keeper fee in the output token.</li>
                   <li>· Logs waiting and failed tries in your own store. The chain stays the source of truth.</li>
                 </ul>
@@ -384,8 +370,8 @@ KEEPER_DRY_RUN=1 npm run keeper`}
               <div className="mt-4 rounded-[20px] border border-line bg-canvas p-4">
                 <h3 className="text-base font-semibold">Run the monitor</h3>
                 <pre className="mono mt-2 overflow-x-auto rounded-[14px] bg-card p-3 text-xs leading-6">
-{`DATA_DIR=./data-keeper2 npm run monitor
-ALERT_WEBHOOK_URL=https://... DATA_DIR=./data-keeper2 npm run monitor`}
+{`DATA_DIR=./data-my-keeper npm run monitor
+ALERT_WEBHOOK_URL=https://... DATA_DIR=./data-my-keeper npm run monitor`}
                 </pre>
                 <p className="mt-2 text-sm leading-relaxed text-body">
                   The monitor exits 1 on a missed fill, a stuck pending tx, or a stale keeper. The
@@ -420,10 +406,10 @@ ALERT_WEBHOOK_URL=https://... DATA_DIR=./data-keeper2 npm run monitor`}
           <p className="label text-info">Testnet proof</p>
           <h2 className="display mt-2 text-4xl">Two project-run testnet keys</h2>
           <p className="mt-3 max-w-3xl text-sm leading-relaxed text-body">
-            The project ran two separate testnet keeper keys, each with its own key and cache. Each
-            fill below is a real Stellar testnet transaction. These are project-run testnet keys, not
-            outside keepers. Fees are testnet assets only. Owner and keeper balances were read from
-            the token contracts to check the fee path.
+            The project ran two separate testnet keeper keys, each with its own key and cache. All
+            fills described below are real Stellar testnet transactions. These are project-run
+            testnet keys, not outside keepers. Fees are testnet assets only. The key 3 testnet USDC
+            balance was read from the token contract to check the fee receipt.
           </p>
           <div className="mt-5 grid gap-4 md:grid-cols-2">
             <div className="rounded-[20px] border border-line bg-canvas p-4">
@@ -446,7 +432,7 @@ ALERT_WEBHOOK_URL=https://... DATA_DIR=./data-keeper2 npm run monitor`}
                 target="_blank"
                 rel="noreferrer"
               >
-                336cfe39…393a
+                Fill tx 336cfe39…393a
               </a>
             </div>
             <div className="rounded-[20px] border border-line bg-canvas p-4">
@@ -469,15 +455,15 @@ ALERT_WEBHOOK_URL=https://... DATA_DIR=./data-keeper2 npm run monitor`}
                 target="_blank"
                 rel="noreferrer"
               >
-                2fd23265…e175
+                DCA fill tx 2fd23265…e175
               </a>
             </div>
           </div>
           <p className="mt-4 text-xs leading-relaxed text-quiet">
-            Live totals: XLM fees are shown above. The table uses the same on-chain event data and
-            updates at most once per minute. Expected values for keeper 2 and keeper 3: 3,375,009
-            raw XLM and 2,437,972 + 2,424,035 raw XLM + 226,604 + 185,661 raw USDC. Token contracts
-            at {shortAddr(xlm, 6, 4)} (XLM) and {shortAddr(usdc, 6, 4)} (USDC).
+            The table uses the same on-chain event data and is cached up to one minute. Expected row
+            totals for key 2 and key 3 (2026-12-30 proof): 3,375,009 raw XLM and 2,437,972 +
+            2,424,035 raw XLM + 226,604 + 185,661 raw USDC. Token contracts at
+            {shortAddr(TESTNET_XLM_SAC, 6, 4)} (XLM) and {shortAddr(TESTNET_USDC_SAC, 6, 4)} (USDC).
           </p>
         </section>
 

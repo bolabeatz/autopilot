@@ -1,4 +1,3 @@
-import { rpc, scValToNative } from "@stellar/stellar-sdk";
 import {
   decodeEvent,
   factoryNextSalt,
@@ -12,7 +11,7 @@ import { getChain, getDeployment } from "./server";
  * Public testnet accounts from docs/evidence.md. No secrets.
  * Both non-host keys are project-run testnet keys, not outside keeper operators.
  */
-export const KNOWN_KEEPERS: Record<string, { label: string; kind: "host" | "project" | "other" }> = {
+const KNOWN_KEEPERS: Record<string, { label: string; kind: "host" | "project" | "other" }> = {
   GAEHJTD72ELYGBK4UWPZPGWZYBSKFURCEKGBU32G2QWDSVYYYDNCS4FW: {
     label: "Project Railway keeper",
     kind: "host",
@@ -187,64 +186,75 @@ async function fetchHorizonMeta(
 }
 
 const CACHE_MS = 60_000;
-const cache = globalThis as unknown as {
-  __autopilotKeepers?: { at: number; deploymentKey: string; data: KeeperDashboard };
-};
-if (!cache.__autopilotKeepers) cache.__autopilotKeepers = undefined;
+const EVENT_PAGE_LIMIT = 100;
+const LEDGERS_PER_SCAN = 10_000;
+const MAX_PAGES_PER_SCAN = 1_000;
+const MAX_VAULT_COUNT = 100;
+const MAX_CONTRACT_IDS_PER_FILTER = 5;
+const HORIZON_WORKERS = 8;
 
-/**
- * Read `order_executed` events from every vault made by the factory, then ask
- * Horizon for the transaction source (keeper signer) and network fee. Results
- * are cached in memory for 60 s so a public page load does not scan every time.
- */
-export async function loadKeeperDashboard(): Promise<KeeperDashboard> {
-  const deployment = getDeployment();
-  const key = `${deployment.rpcUrl}|${deployment.factory}|${deployment.deployedAtLedger}`;
-  const cached = cache.__autopilotKeepers;
-  if (cached && cached.deploymentKey === key && Date.now() - cached.at < CACHE_MS) {
-    return cached.data;
-  }
+interface KeepersCacheEntry {
+  deploymentKey: string;
+  at: number;
+  promise: Promise<KeeperDashboard>;
+}
 
+const keepersCache = globalThis as unknown as { __autopilotKeepers?: KeepersCacheEntry };
+
+async function scanKeeperDashboard(deployment: Deployment): Promise<KeeperDashboard> {
   const chain = getChain(deployment);
   const server = chain.server;
   const source = chain.keeper.publicKey();
-  const nextSalt = Math.min(100, await factoryNextSalt(server, chain.networkPassphrase, source, deployment.factory));
+  const nextSalt = Math.min(
+    MAX_VAULT_COUNT,
+    await factoryNextSalt(server, chain.networkPassphrase, source, deployment.factory),
+  );
   const vaultIds = Array.from({ length: nextSalt }, (_, i) =>
     factoryVaultId(deployment.factory, i, chain.networkPassphrase),
   );
   const latestLedger = (await server.getLatestLedger()).sequence;
   const windowStartLedger = Math.max(deployment.deployedAtLedger, latestLedger - 119_000);
 
-  const byTx = new Map<string, KeeperFill>();
-  for (let groupStart = 0; groupStart < vaultIds.length; groupStart += 5) {
-    const group = vaultIds.slice(groupStart, groupStart + 5);
+  const byKey = new Map<string, KeeperFill>();
+  for (let groupStart = 0; groupStart < vaultIds.length; groupStart += MAX_CONTRACT_IDS_PER_FILTER) {
+    const group = vaultIds.slice(groupStart, groupStart + MAX_CONTRACT_IDS_PER_FILTER);
     const filters = [{ type: "contract" as const, contractIds: group }];
-    for (let start = windowStartLedger; start <= latestLedger; start += 10_000) {
-      const end = Math.min(latestLedger, start + 9_999);
+    for (let start = windowStartLedger; start <= latestLedger; start += LEDGERS_PER_SCAN) {
+      const end = Math.min(latestLedger, start + LEDGERS_PER_SCAN - 1);
       let cursor: string | undefined;
-      for (let page = 0; page < 20; page += 1) {
-        const res: rpc.Api.GetEventsResponse = cursor
-          ? await server.getEvents({ cursor, filters, limit: 100 })
-          : await server.getEvents({ startLedger: start, endLedger: end, filters, limit: 100 });
-        for (const raw of res.events) {
-          const decoded = decodeEvent(raw);
-          const contractId = String(raw.contractId ?? "");
-          const fill = fillFromEvent(decoded, contractId);
-          if (fill) byTx.set(`${fill.txHash}:${fill.orderId}`, fill);
+      for (let page = 0; ; page += 1) {
+        if (page >= MAX_PAGES_PER_SCAN) {
+          throw new Error(`event scan hit ${MAX_PAGES_PER_SCAN} pages in ledgers ${start}-${end}`);
         }
-        if (res.events.length < 100) break;
-        const last = res.events[res.events.length - 1] as unknown as {
-          ledger?: number;
-          pagingToken?: string;
-        };
-        const lastLedger = last?.ledger ?? end;
-        cursor = last?.pagingToken;
-        if (!cursor || lastLedger >= end) break;
+        const res = cursor
+          ? await server.getEvents({ cursor, filters, limit: EVENT_PAGE_LIMIT })
+          : await server.getEvents({
+              startLedger: start,
+              endLedger: end,
+              filters,
+              limit: EVENT_PAGE_LIMIT,
+            });
+        let passedEnd = false;
+        for (const raw of res.events) {
+          // Cursor pages can run past the range end. Stop there; the next range covers them.
+          if (raw.ledger > end) {
+            passedEnd = true;
+            break;
+          }
+          const decoded = decodeEvent(raw);
+          const fill = fillFromEvent(decoded, String(raw.contractId ?? ""));
+          if (fill) byKey.set(`${fill.vault}:${fill.txHash}:${fill.orderId}`, fill);
+        }
+        const nextCursor = res.cursor;
+        if (passedEnd || res.events.length < EVENT_PAGE_LIMIT || !nextCursor || nextCursor === cursor) {
+          break;
+        }
+        cursor = nextCursor;
       }
     }
   }
 
-  const fills = [...byTx.values()];
+  const fills = [...byKey.values()];
   // Look up the signer and network fee for each fill. Keep the fan-out bounded.
   let index = 0;
   async function worker(): Promise<void> {
@@ -261,11 +271,15 @@ export async function loadKeeperDashboard(): Promise<KeeperDashboard> {
       }
     }
   }
-  await Promise.all(Array.from({ length: Math.min(8, fills.length) }, () => worker()));
-  fills.sort((a, b) => b.ledger - a.ledger || Number(b.orderId - a.orderId));
+  await Promise.all(Array.from({ length: Math.min(HORIZON_WORKERS, fills.length) }, () => worker()));
+  fills.sort((a, b) => {
+    if (a.ledger !== b.ledger) return b.ledger - a.ledger;
+    if (a.orderId !== b.orderId) return a.orderId > b.orderId ? -1 : 1;
+    return a.vault.localeCompare(b.vault);
+  });
 
   const summary = summarizeKeepers(fills, deployment);
-  const data: KeeperDashboard = {
+  return {
     fills,
     keepers: summary.keepers,
     totalFills: summary.totalFills,
@@ -278,16 +292,41 @@ export async function loadKeeperDashboard(): Promise<KeeperDashboard> {
     latestLedger,
     scannedAt: Math.floor(Date.now() / 1000),
   };
-  cache.__autopilotKeepers = { at: Date.now(), deploymentKey: key, data };
-  return data;
 }
 
-/** Exported for tests that decode raw RPC events. */
-export function decodeRawEvent(raw: rpc.Api.EventResponse): DecodedEvent {
-  return decodeEvent(raw);
-}
+/**
+ * Read `order_executed` events from every vault made by the factory, then ask
+ * Horizon for the transaction source (keeper signer) and network fee. Results
+ * are cached in memory for 60 s. Concurrent callers share one scan, and a
+ * failed scan is not cached.
+ */
+export async function loadKeeperDashboard(): Promise<KeeperDashboard> {
+  const deployment = getDeployment();
+  const key = [
+    deployment.rpcUrl,
+    deployment.horizonUrl,
+    deployment.networkPassphrase,
+    deployment.factory,
+    deployment.deployedAtLedger,
+    deployment.xlm,
+    deployment.quoteAsset.sac,
+  ].join("|");
+  const cached = keepersCache.__autopilotKeepers;
+  if (cached?.promise && cached.deploymentKey === key && Date.now() - cached.at < CACHE_MS) {
+    return cached.promise;
+  }
 
-/** Exported for tests that decode ScVal values. */
-export function nativeValue(event: rpc.Api.EventResponse): unknown {
-  return scValToNative(event.value);
+  const scan = scanKeeperDashboard(deployment);
+  const entry: KeepersCacheEntry = { deploymentKey: key, at: Date.now(), promise: scan };
+  entry.promise = scan
+    .then((data) => {
+      entry.at = Date.now();
+      return data;
+    })
+    .catch((err) => {
+      if (keepersCache.__autopilotKeepers === entry) keepersCache.__autopilotKeepers = undefined;
+      throw err;
+    });
+  keepersCache.__autopilotKeepers = entry;
+  return entry.promise;
 }

@@ -1,11 +1,10 @@
 import { describe, expect, it } from "vitest";
+import { TESTNET_USDC_SAC, TESTNET_XLM_SAC } from "@autopilot/sdk";
 import { fillFromEvent, summarizeKeepers, type KeeperFill } from "../keepers";
 
-const XLM = "CDLZFC3SYJYDZT7K67VZ75HPJVIEUVNIXF47ZG2FB2RMQQVU2HHGCYSC";
-const USDC = "CBIELTK6YBZJU5UP2WWQEUCYKLPU6AUNZ2BQ4WWFEIE3USCIHMXQDAMA";
 const deployment = {
-  xlm: XLM,
-  quoteAsset: { code: "USDC", issuer: "G", sac: USDC },
+  xlm: TESTNET_XLM_SAC,
+  quoteAsset: { code: "USDC", issuer: "G", sac: TESTNET_USDC_SAC },
 };
 
 function fill(overrides: Partial<KeeperFill>): KeeperFill {
@@ -15,8 +14,8 @@ function fill(overrides: Partial<KeeperFill>): KeeperFill {
     at: 1,
     vault: "C",
     orderId: 1n,
-    tokenIn: USDC,
-    tokenOut: XLM,
+    tokenIn: TESTNET_USDC_SAC,
+    tokenOut: TESTNET_XLM_SAC,
     amountIn: 100_000_000n,
     amountOut: 972_750_946n,
     fee: 2_437_972n,
@@ -33,8 +32,8 @@ describe("fillFromEvent", () => {
         name: "order_executed",
         topics: [1n],
         data: {
-          token_in: USDC,
-          token_out: XLM,
+          token_in: TESTNET_USDC_SAC,
+          token_out: TESTNET_XLM_SAC,
           amount_in: 100_000_000n,
           amount_out: 972_750_946n,
           fee: 2_437_972n,
@@ -76,8 +75,8 @@ describe("summarizeKeepers", () => {
       fill({
         txHash: "c",
         keeper: keeper3,
-        tokenIn: XLM,
-        tokenOut: USDC,
+        tokenIn: TESTNET_XLM_SAC,
+        tokenOut: TESTNET_USDC_SAC,
         fee: 226_604n,
         networkFee: "89453",
       }),
