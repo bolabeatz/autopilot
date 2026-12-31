@@ -79,11 +79,23 @@ These are deliberate limits or open items. They are not an audit result.
    there is no path where a keeper redirects principal.
 7. **Off-chain sponsor quotas are in memory.** The web fee-bump sponsor resets its
    per-address and daily counters on restart. It is testnet-only and allowlisted.
-8. **Smart-account path is not built.** See `docs/smart-account-path.md`. A
-   testnet-only DCA policy prototype exists in `contracts/policy` with 11 Rust tests,
-   but it is not wired to CAP-71 or OpenZeppelin, not deployed, has no fee path, and is
-   not audited. Do not include it in a mainnet audit until the adapter, client path and
-   contracts exist.
+8. **Smart-account path is not production-ready.** See `docs/smart-account-path.md`. A
+   testnet-only DCA policy prototype exists in `contracts/policy` with 28 Rust tests.
+   It implements OpenZeppelin's `Policy` trait (`stellar-accounts` pinned to commit
+   `e330dec`, tag `v0.9.0-rc.2`) and has unit tests through a minimal OpenZeppelin smart
+   account's real auth path. Testnet-only SDK and keeper helpers can build policy-only
+   OpenZeppelin auth payloads and separate swap and fee transfer transactions, with 25
+   focused TypeScript tests. An optional testnet-only env config loads the smart account,
+   swap rule, XLM and USDC fee rules, pinned router and tokens, fee recipient, an
+   explicit `SMART_ACCOUNT_TICK_ENABLED` flag and policy contract address;
+   `npm run smart-account:dry-run` builds both transactions without signing or sending.
+   An opt-in keeper tick pass runs only when `SMART_ACCOUNT_TICK_ENABLED=1`; it reads the
+   policy rule and views, sends the swap, and sends the fee after a confirmed swap.
+   They are not wired to CAP-71 or a deployed passkey account; they are not deployed, and
+   the dry run and tick pass have not run on live testnet.
+   The policy does not move the keeper fee or swap output, and the path is not audited.
+   Do not include it in a mainnet audit until the client path, live account flow,
+   tested transfer path and audit exist.
 9. **No independent external user group yet.** Existing fills come from project and
    test accounts, including two separate project-run testnet keeper keys. Those two
    keys are run by the project, not by outside keepers.
@@ -93,7 +105,7 @@ These are deliberate limits or open items. They are not an audit result.
 ## 5. Checks to run before an audit handoff
 
 ```bash
-# Rust contract tests (61 tests: 50 vault/factory/oracle + 11 policy prototype)
+# Rust contract tests (78 tests: 50 vault/factory/oracle + 28 policy prototype)
 PATH="$HOME/.cargo/bin:$PATH" npm run test:contracts
 
 # TypeScript tests (SDK, keeper, web)
@@ -110,8 +122,8 @@ npm run build
 npm run verify
 ```
 
-Current local results on 2026-12-31: 61 Rust tests passed (50 vault/factory/oracle +
-11 policy prototype); 115 TypeScript tests passed with 1 Postgres test skipped unless
+Current local results on 2026-12-31: 78 Rust tests passed (50 vault/factory/oracle +
+28 policy prototype); 140 TypeScript tests passed with 1 Postgres test skipped unless
 `npm run test:postgres` is used; typecheck and web build passed. `docs/evidence.md` is
 the append-only proof log.
 

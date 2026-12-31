@@ -1,11 +1,13 @@
-# Smart-account path (design only, not built)
+# Smart-account path (design note plus testnet prototype)
 
-**Status: design note plus one testnet-only contract prototype. No smart account,
-passkey flow, or deployment exists. Nothing here is audited.**
-A DCA policy prototype is in `contracts/policy` (see Prototype slice below). It is not
-wired to CAP-71 or OpenZeppelin. The current product still uses a per-user Autopilot
-vault. Users must deposit into that vault today. This note scopes the path that removes
-that step.
+**Status: design note plus one testnet-only contract prototype wired to OpenZeppelin's
+`Policy` trait in tests, with testnet-only SDK/keeper auth builders for the swap and
+fee calls. No deployed smart account, passkey flow, or deployment exists. Nothing here
+is audited.**
+A DCA policy prototype is in `contracts/policy` (see Prototype slice below). It uses
+OpenZeppelin's `stellar-accounts` policy interface, not CAP-71. The current product
+still uses a per-user Autopilot vault. Users must deposit into that vault today. This
+note scopes the path that removes that step.
 
 ## Goal
 
@@ -25,31 +27,133 @@ contract from the user's wallet. Moving funds into it is the extra step.
 
 ## Prototype slice (2026-12-31)
 
-Status: testnet-only contract-level prototype, not deployed, not wired, not audited.
-No real funds.
+Status: testnet-only contract-level prototype, wired to OpenZeppelin's `Policy` trait
+in tests, not deployed, not audited. No real funds.
 
 - Code: `contracts/policy` (`autopilot-smart-policy`, contract `SmartAccountDcaPolicy`).
+- Dependency: `stellar-accounts` pinned to OpenZeppelin `stellar-contracts` commit
+  `e330dec8ca6091cb837e7ce86ac49cf4e006f4b7` (tag `v0.9.0-rc.2`), which uses
+  `soroban-sdk` 30. The crates.io 0.8.0 package uses `soroban-sdk` 28 and is not used.
 - Scope: one order type (DCA) for one smart account per policy contract.
 - The constructor pins the testnet XLM SAC and testnet USDC SAC, router, oracle, max
-  slippage and max oracle age. It rejects a quote asset other than testnet USDC.
+  slippage, max oracle age and keeper fee rate (at most 100 bps). It rejects a quote
+  asset other than testnet USDC and a fee rate above 100 bps.
 - `create_dca`, `cancel_rule` and `set_paused` require the smart-account address. The
-  rule stores one pair, amount per run, total budget, interval, expiry, slippage cap and
-  status.
-- `enforce` models the check that a smart account's auth path would run before a
-  router call. It checks the account user, pinned router and `swap_chained` function,
-  exact input amount, token pair, 1-4 hop swap chain, due interval, expiry, pause,
-  oracle freshness and slippage floor, and the account token balance. It then advances
-  the remaining budget and next run, and completes the rule when the budget cannot pay
-  for another run.
-- Tests: 11 Rust tests in `contracts/policy/src/test.rs` cover constructor limits and
-  the testnet pair, account auth, create/cancel/pause, sell and buy floor math, DCA
-  runs and completion, wrong call shape, bad chains, stale and future oracle, expiry,
-  low balance, no-rule fail-closed, and deterministic floor invariants.
-- Not built in this slice: CAP-71 `__check_auth` delegation, OpenZeppelin `Policy`
-  trait adapter, passkey client and recovery, keeper call shape, keeper fee transfer,
-  post-swap received-amount check, and audit. `enforce` has no auth in the prototype
-  and must not be deployed standalone. In real use it must run only inside the smart
-  account auth path. No deployment and no real funds.
+  rule stores one pair, amount per run, total budget, interval, expiry, slippage cap,
+  one allowed keeper fee recipient and status. The account or the policy contract itself
+  cannot be the fee recipient.
+- **OpenZeppelin wiring.** `SmartAccountDcaPolicy` implements the `stellar-accounts`
+  `Policy` trait (`install`, `enforce`, `uninstall`). `install` and `uninstall` require
+  smart-account auth and accept only `CallContract` context rules for the pinned router
+  (swap) or the pinned XLM/USDC token contracts (fee transfer). Other rule types,
+  duplicates and a different smart account are rejected.
+- **Swap check.** On a router `swap_chained` auth context, `enforce` reads the real
+  five call arguments (`user`, `swaps_chain`, `token_in`, `in_amount`, `out_min`). It
+  checks the configured smart account, installed rule, pinned router, function, input
+  token, exact input amount, pair, 1-4 hop swap chain, due interval, expiry, pause,
+  oracle freshness and slippage floor, and the account token balance. It caps the fee at
+  the configured bps of `min_out` and requires `min_out` minus that cap to stay at or
+  above the oracle floor. It then advances the remaining budget and next run, completes
+  the rule when the budget cannot pay for another run, and stores one pending fee
+  allowance for that run.
+- **Fee check.** On a token `transfer` auth context for the pinned XLM or USDC token,
+  `enforce` reads `from`, `to` and `amount`. It checks the smart account as sender, the
+  rule's allowed fee recipient, a positive amount at or below the cap, the pending
+  output token, and one claim per run. Pause, expiry and rule status do not block a fee
+  claim for a run that already passed `enforce`. The policy checks the call context; it
+  does not move tokens.
+- **SDK and keeper auth support (testnet-only).** `packages/sdk/src/smart-account.ts`
+  builds the OpenZeppelin `AuthPayload` (empty `signers` map and one context rule ID),
+  the router `swap_chained` auth entry (five arguments, swap rule ID), the separate token
+  `transfer` fee auth entry (three arguments, fee rule ID), and prepared transactions
+  that attach each entry. The transaction builders reject a non-testnet passphrase.
+  `apps/keeper/src/smart-account.ts` exports `submitSmartAccountSwap` and
+  `submitSmartAccountFeeTransfer`. Each builds one transaction, generates a fresh
+  positive i64 nonce, defaults `signatureExpirationLedger` to latest ledger + 100, signs
+  the envelope with the keeper key and submits. The fee transfer is a separate
+  transaction and is not sent automatically after a swap.
+- **Env/config and dry run (testnet-only).** `apps/keeper/src/smart-account-env.ts`
+  loads optional `SMART_ACCOUNT_*` values: smart account, swap rule ID, XLM and USDC fee
+  rule IDs, router, XLM/USDC token contracts and fee recipient. It rejects a non-testnet
+  network, unpinned router or token addresses, duplicate rule IDs and a fee recipient
+  equal to the smart account. `npm run smart-account:dry-run` reads this config, fetches
+  a testnet Aquarius quote for XLM or USDC in, and builds and prepares both the swap and
+  fee transactions. It uses `KEEPER_SECRET` only for the source public key; it does not
+  sign or send either transaction.
+- **Opt-in keeper tick pass (testnet-only).** `apps/keeper/src/smart-account-tick.ts`
+  adds one smart-account pass per keeper tick, behind the explicit
+  `SMART_ACCOUNT_TICK_ENABLED=1` flag and `SMART_ACCOUNT_POLICY` in the same env file.
+  With the flag off (the default) the tick loop does not load this config and does not
+  call any smart-account view or helper. With the flag on, each tick reads the policy
+  `get_config`, `get_rule` and `is_paused` views, checks that the env values match the
+  policy, then checks rule status, expiry, due time, pause, oracle freshness, smart
+  account balance and a fresh Aquarius quote against the rule's floor after the policy
+  keeper fee. When all checks pass it sends the router swap with the swap rule ID; only
+  after a confirmed swap does it send the separate token fee transfer with the fee rule
+  ID for the output token. It rejects a non-testnet passphrase before any RPC call. The
+  pass runs after the vault loop and does not write vault attempt rows.
+- The old unauthenticated model entries `enforce` and `enforce_fee` were removed. Only
+  the OpenZeppelin `Policy` entries, rule actions and views are public.
+- Tests: 28 Rust tests in `contracts/policy/src/test.rs`. They cover constructor limits
+  and the testnet pair, account auth, create/cancel/pause, fee recipient validation,
+  config slippage cap and minimum amounts, sell and buy floor math, DCA runs and
+  completion, rule replacement, wrong call shape, bad and multi-hop chains, stale and
+  future oracle, expiry, exact oracle age (300 s), exact future time tolerance (60 s)
+  and exact expiry (`now == expires_at`) boundaries, low balance, no-rule fail-closed,
+  fee caps, net-after-fee floor, one-time fee claims, fee claim after completion,
+  replacement of an unclaimed fee allowance, failed swaps without a fee allowance,
+  buy-side fee checks, zero fee, deterministic floor invariants, and five OpenZeppelin
+  tests. The OpenZeppelin tests
+  use a minimal test smart account with real `do_check_auth`, policy-only context rules
+  and real host auth entries. They check install/uninstall validation, a swap and USDC
+  fee transfer through the account auth path, and an XLM fee transfer through the XLM
+  fee rule auth path (fee before swap, fee above cap, valid fee claim, and rejection of
+  a second claim). They also check rejection of a swap before due and below the floor
+  without advancing the rule. One cross-layer test decodes the same payload fixture that the
+  SDK test checks against   `buildOpenZeppelinAuthPayload(2)` with the contract's Rust
+  `AuthPayload` type, then re-encodes it. Added 25 focused TypeScript tests: 7 in
+  `packages/sdk/src/__tests__/smart-account.test.ts`, 4 in
+  `apps/keeper/src/__tests__/smart-account.test.ts`, 5 in
+  `apps/keeper/src/__tests__/smart-account-env.test.ts`, 3 in
+  `apps/keeper/src/__tests__/smart-account-dry-run.test.ts` and 6 in
+  `apps/keeper/src/__tests__/smart-account-tick.test.ts`. They check the payload
+  layout and shared fixture, swap and fee call arguments, one auth entry per
+  transaction, the testnet passphrase guard, keeper nonce and expiration defaults,
+  signing, submission through a mock RPC server, env field validation, the tick flag
+  and policy requirement, and pinned testnet values. The dry-run tests use a mock RPC
+  server and a mock Aquarius quote and check that both transactions are built with no
+  signatures and no send call. The tick tests use a mock RPC server and mock Aquarius
+  quote to check one swap plus fee with the env rule IDs for both token directions,
+  blocked cases (not due, paused, stale oracle, expired, no rule, low balance,
+  off-market quote, config mismatch), no fee after a failed swap, the disabled flag,
+  the non-testnet rejection before RPC calls, and that `tick` runs the pass only when
+  the smart-account option is provided.
+- **Still unwired / limits.** No deployment and no testnet transaction. The smart
+  account in tests is a minimal test contract, not a passkey account from Smart Account
+  Kit. The owner admin flow for `create_dca`, `cancel_rule` and `set_paused` is not wired
+  to a passkey context rule or `execute`; tests mock the smart-account auth for those
+  actions. The SDK/keeper auth helpers use only policy-only rules with an empty signers
+  map; they do not sign with a passkey, do not use a passkey verifier, and are not
+  called by the keeper tick loop. Optional smart-account env vars exist, but there is no
+  deployment data or installed-account proof yet; callers must supply the real smart
+  account, rule IDs, router, token, recipient and rule state. The tick pass is wired
+  behind `SMART_ACCOUNT_TICK_ENABLED=1`, but it has not run against a live smart account
+  or policy contract: both must be deployed and their context rules installed first.
+  Its tests use a mock RPC server and a mock Aquarius swap chain, not a live testnet RPC
+  or real Aquarius router. The pass does not write vault attempt rows, does not retry a
+  pending swap or claim a fee left pending by an earlier run, and stops when the swap
+  result is pending or failed. The dry-run command makes read-only testnet RPC and
+  Aquarius calls when run; it has not been run on live testnet because no smart account
+  or policy is deployed. The fee transfer helper is separate and does not run
+  automatically after a swap; the caller must check swap success first.
+  There is no real Aquarius call in the policy auth-path test: the mock router only
+  checks the user auth and returns `out_min`, and the mock token and oracle sit at the
+  testnet addresses. The policy does not move swap output or the fee, and it does not
+  check received swap output. The fee cap uses `min_out`, not the actual swap output;
+  an unclaimed fee allowance stays claimable after completion or cancel until claimed
+  or replaced by a later run. Signer/passkey verification, recovery, CAP-71 delegation,
+  live testnet proof and audit are still not built. Do not deploy this contract as is.
+  No deployment and no real funds.
 
 ## Option A: CAP-71 delegated auth for a custom smart account
 
@@ -94,23 +198,29 @@ for policy delegation, and the chain still enforces every rule.
 
 OpenZeppelin's `stellar-accounts` crate provides a smart account with context rules,
 signers, and policies. Smart Account Kit provides passkey creation and management in
-the browser. The account can attach a policy contract to a `CallContract` context rule.
-The account calls `execute(target, fn_name, args)`, and `__check_auth` enforces the
-matching context rule and its policies.
+the browser. A policy contract attaches to a `CallContract` context rule. When a
+contract call requires the smart account's auth, `__check_auth` enforces the matching
+context rule and its policies.
 
-Proposed flow:
+Tested flow (keeper swap and fee paths):
 
 1. The user creates a passkey smart account. The account holds XLM and USDC.
-2. The user adds an Autopilot policy contract to a context rule for the router (or for
-   the Autopilot rule contract).
-3. The Autopilot policy holds order state keyed by `(smart_account, context_rule_id)`,
-   like the OpenZeppelin spending-limit policy. The owner changes orders through a
-   passkey-authorized call.
-4. A keeper sends a transaction that calls the smart account's `execute` with the
-   router call. The context rule selects the Autopilot policy.
-5. The policy's `enforce` runs with the authorization context and checks the same rule
-   set as Option A: due/trigger, oracle freshness, floor, budget, pair, and fee.
-6. The account pays the router and receives the output. The owner keeps custody in
+2. The user adds the Autopilot policy contract to policy-only `CallContract` context
+   rules for the router and for the XLM and testnet USDC token contracts. The owner
+   management rule and passkey are not wired yet.
+3. The Autopilot policy holds one rule for the configured smart account. The owner
+   changes orders through a passkey-authorized call (not wired yet).
+4. A keeper calls the router `swap_chained` with the smart account as `user`. The router
+   requires the smart account auth; the context rule selects the Autopilot policy.
+5. The policy's `enforce` runs with the real router call context and checks the same
+   rule set as Option A: due, oracle freshness, floor, budget, pair, fee cap and
+   recipient.
+6. A keeper then calls the output token `transfer` from the smart account to the
+   allowed fee recipient. The token requires the smart account auth; the token context
+   rule selects the Autopilot policy for the one-time fee cap check. In real use the
+   account pays the router, receives the output, and pays the bounded fee from its own
+   balance. The auth-path test uses a mock router that returns `out_min` and a mock fee
+   token, so only the fee transfer moves tokens in that test. The owner keeps custody in
    their own smart account.
 
 Trade-offs: this path can reuse OpenZeppelin's account framework and
@@ -132,18 +242,28 @@ scope. The Autopilot policy would be new and unaudited in either option.
 1. A policy/rule contract for the smart-account model, with unit and invariant tests:
    wrong router, wrong function, wrong token, wrong amount, stale oracle, wrong
    trigger, fee above cap, fee recipient not allowed, expired rule, paused rule. The
-   DCA prototype slice covers a first part of this list; trigger rules, fee limits,
-   fee recipient and the smart-account adapter remain.
-2. A minimal smart-account adapter or an OpenZeppelin policy implementation.
-3. SDK support for the chosen auth entries. CAP-71 needs
-   `SOROBAN_CREDENTIALS_ADDRESS_WITH_DELEGATES`, delegated signatures, and a second
+   DCA prototype slice covers the DCA part of this list through the OpenZeppelin policy
+   entry, including fee cap and fee recipient checks on the real call contexts. Trigger
+   rules, the actual swap output check, and the live account path remain.
+2. An OpenZeppelin policy prototype is built. A deployed passkey smart account, its
+   passkey management rule, and the policy install flow remain.
+3. SDK support for the chosen auth entries. The OpenZeppelin path now has testnet-only
+   SDK helpers for the `AuthPayload` context rule IDs and separate swap and fee auth
+   entries. Passkey-signed signer maps and a passkey client flow remain. CAP-71 would
+   need `SOROBAN_CREDENTIALS_ADDRESS_WITH_DELEGATES`, delegated signatures, and a second
    simulation pass as described in CAP-71-01.
 4. Browser passkey flow and recovery. A user who loses a passkey needs a recovery path.
-5. Keeper support for the new execute call shape. The keeper should remain keyless with
-   respect to user funds.
+5. Keeper support for the new call path. Testnet-only keeper helpers now build, sign
+   and submit the router swap and separate fee transfer for policy-only rules. An
+   optional testnet-only env loader, dry-run command and opt-in tick pass now exist.
+   A live two-key testnet run with a deployed smart account and policy remains. The
+   keeper should remain keyless with respect to user funds.
 6. Fee collection from the smart account. Today the vault pays the fee from swap output.
-   In the smart-account path, either the policy allows a bounded fee transfer or the
-   swap sends the fee through a separate allowed call.
+   In the smart-account path, the policy checks a separate token transfer context with
+   an allowed recipient and a cap on `min_out`, and the keeper helper can build and
+   submit that separate transfer for a policy-only rule. The policy does not move
+   tokens, the helper does not run automatically after a swap, and neither checks the
+   received swap output yet.
 7. A full testnet run with two separate keeper keys and caches, a passkey smart account, fills,
    fees, cancel, pause, and withdrawals.
 8. An independent audit before any mainnet use or real funds.
@@ -162,5 +282,6 @@ and audit.
   `core/cap-0071-01.md` (Final, Protocol 27).
 - Soroban SDK auth types: `stellar/rs-soroban-sdk` `soroban-sdk/src/auth.rs`.
 - OpenZeppelin Stellar contracts: `OpenZeppelin/stellar-contracts`,
-  `packages/accounts` (`stellar-accounts` 0.8.0).
+  `packages/accounts` (`stellar-accounts`), pinned to commit
+  `e330dec8ca6091cb837e7ce86ac49cf4e006f4b7` (tag `v0.9.0-rc.2`, `soroban-sdk` 30).
 - Smart Account Kit: `stellar/smart-account-kit`.
