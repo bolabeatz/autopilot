@@ -1,6 +1,6 @@
 [workspace]
 resolver = "2"
-members = ["factory", "vault", "oracle"]
+members = ["factory", "vault", "oracle", "policy"]
 
 [workspace.package]
 version = "0.1.0"
