@@ -1,8 +1,11 @@
 # Smart-account path (design only, not built)
 
-**Status: design note. No smart-account contract is implemented, deployed, or audited.**
-The current product still uses a per-user Autopilot vault. Users must deposit into that
-vault today. This note scopes the path that removes that step.
+**Status: design note plus one testnet-only contract prototype. No smart account,
+passkey flow, or deployment exists. Nothing here is audited.**
+A DCA policy prototype is in `contracts/policy` (see Prototype slice below). It is not
+wired to CAP-71 or OpenZeppelin. The current product still uses a per-user Autopilot
+vault. Users must deposit into that vault today. This note scopes the path that removes
+that step.
 
 ## Goal
 
@@ -19,6 +22,34 @@ rule. The user does not move funds into a new vault.
 
 The current vault is already a contract wallet in behavior, but it is a separate
 contract from the user's wallet. Moving funds into it is the extra step.
+
+## Prototype slice (2026-12-31)
+
+Status: testnet-only contract-level prototype, not deployed, not wired, not audited.
+No real funds.
+
+- Code: `contracts/policy` (`autopilot-smart-policy`, contract `SmartAccountDcaPolicy`).
+- Scope: one order type (DCA) for one smart account per policy contract.
+- The constructor pins the testnet XLM SAC and testnet USDC SAC, router, oracle, max
+  slippage and max oracle age. It rejects a quote asset other than testnet USDC.
+- `create_dca`, `cancel_rule` and `set_paused` require the smart-account address. The
+  rule stores one pair, amount per run, total budget, interval, expiry, slippage cap and
+  status.
+- `enforce` models the check that a smart account's auth path would run before a
+  router call. It checks the account user, pinned router and `swap_chained` function,
+  exact input amount, token pair, 1-4 hop swap chain, due interval, expiry, pause,
+  oracle freshness and slippage floor, and the account token balance. It then advances
+  the remaining budget and next run, and completes the rule when the budget cannot pay
+  for another run.
+- Tests: 11 Rust tests in `contracts/policy/src/test.rs` cover constructor limits and
+  the testnet pair, account auth, create/cancel/pause, sell and buy floor math, DCA
+  runs and completion, wrong call shape, bad chains, stale and future oracle, expiry,
+  low balance, no-rule fail-closed, and deterministic floor invariants.
+- Not built in this slice: CAP-71 `__check_auth` delegation, OpenZeppelin `Policy`
+  trait adapter, passkey client and recovery, keeper call shape, keeper fee transfer,
+  post-swap received-amount check, and audit. `enforce` has no auth in the prototype
+  and must not be deployed standalone. In real use it must run only inside the smart
+  account auth path. No deployment and no real funds.
 
 ## Option A: CAP-71 delegated auth for a custom smart account
 
@@ -82,7 +113,7 @@ Proposed flow:
 6. The account pays the router and receives the output. The owner keeps custody in
    their own smart account.
 
-Trade-offs: this path can reuse OpenZeppelin's audited account framework and
+Trade-offs: this path can reuse OpenZeppelin's account framework and
 Smart Account Kit's passkey flow, but it depends on their contracts and client SDK.
 Smart Account Kit says its integration software is not independently audited, and its
 deployment artifacts use later source revisions than the earlier OpenZeppelin audit
@@ -100,7 +131,9 @@ scope. The Autopilot policy would be new and unaudited in either option.
 
 1. A policy/rule contract for the smart-account model, with unit and invariant tests:
    wrong router, wrong function, wrong token, wrong amount, stale oracle, wrong
-   trigger, fee above cap, fee recipient not allowed, expired rule, paused rule.
+   trigger, fee above cap, fee recipient not allowed, expired rule, paused rule. The
+   DCA prototype slice covers a first part of this list; trigger rules, fee limits,
+   fee recipient and the smart-account adapter remain.
 2. A minimal smart-account adapter or an OpenZeppelin policy implementation.
 3. SDK support for the chosen auth entries. CAP-71 needs
    `SOROBAN_CREDENTIALS_ADDRESS_WITH_DELEGATES`, delegated signatures, and a second
