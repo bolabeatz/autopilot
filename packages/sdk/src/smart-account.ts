@@ -10,6 +10,8 @@ import {
 } from "@stellar/stellar-sdk";
 import { TESTNET_PASSPHRASE } from "./addresses.js";
 import { simulateView } from "./contracts.js";
+import { MAX_KEEPER_FEE_BPS, MAX_SLIPPAGE_BPS } from "./math.js";
+import { MAX_ORACLE_AGE_SECS } from "./oracle.js";
 
 /**
  * Testnet-only OpenZeppelin smart-account helpers for the DCA policy prototype.
@@ -359,6 +361,13 @@ export interface SmartAccountPolicyConfig {
 
 export type SmartAccountRuleStatus = "active" | "cancelled" | "completed";
 
+/** Pending keeper fee view (`get_pending_fee`) of the policy prototype. */
+export interface SmartAccountPendingFee {
+  token: string;
+  recipient: string;
+  maxAmount: bigint;
+}
+
 /** DCA rule view (`get_rule`) of the policy prototype. */
 export interface SmartAccountRule {
   tokenIn: string;
@@ -384,6 +393,12 @@ interface RawPolicyConfig {
   keeper_fee_bps: number | string;
 }
 
+interface RawPendingFee {
+  token: string;
+  recipient: string;
+  max_amount: bigint | number | string;
+}
+
 interface RawRule {
   token_in: string;
   token_out: string;
@@ -394,16 +409,41 @@ interface RawRule {
   expires_at: bigint | number | string;
   max_slippage_bps: number | string;
   keeper_fee_to: string;
-  status: string | number;
+  status: string | number | bigint;
 }
 
-function decodeRuleStatus(value: string | number): SmartAccountRuleStatus {
-  if (typeof value === "number") {
-    return value === 0 ? "active" : value === 1 ? "cancelled" : "completed";
+function decodeRuleStatus(value: string | number | bigint): SmartAccountRuleStatus {
+  if (typeof value === "number" || typeof value === "bigint") {
+    if (value === 0 || value === 0n) return "active";
+    if (value === 1 || value === 1n) return "cancelled";
+    if (value === 2 || value === 2n) return "completed";
+    throw new Error(`unknown smart-account rule status: ${String(value)}`);
+  }
+  if (typeof value !== "string") {
+    throw new Error(`unknown smart-account rule status: ${String(value)}`);
   }
   const status = value.toLowerCase();
   if (status === "active" || status === "cancelled" || status === "completed") return status;
   throw new Error(`unknown smart-account rule status: ${value}`);
+}
+
+function decodePolicyNumber(
+  value: unknown,
+  field: string,
+  min: number,
+  max: number,
+): number {
+  if (
+    (typeof value !== "number" && typeof value !== "string" && typeof value !== "bigint") ||
+    (typeof value === "string" && value.trim() === "")
+  ) {
+    throw new Error(`invalid smart-account policy ${field}`);
+  }
+  const num = Number(value);
+  if (!Number.isSafeInteger(num) || num < min || num > max) {
+    throw new Error(`invalid smart-account policy ${field}`);
+  }
+  return num;
 }
 
 /** Read the policy `get_config` view. Testnet-only, read-only simulation. */
@@ -428,9 +468,24 @@ export async function getSmartAccountPolicyConfig(
     quoteAsset: String(raw.quote_asset),
     router: String(raw.router),
     oracle: String(raw.oracle),
-    maxSlippageBps: Number(raw.max_slippage_bps),
-    maxOracleAgeSecs: Number(raw.max_oracle_age_secs),
-    keeperFeeBps: Number(raw.keeper_fee_bps),
+    maxSlippageBps: decodePolicyNumber(
+      raw.max_slippage_bps,
+      "max_slippage_bps",
+      0,
+      MAX_SLIPPAGE_BPS,
+    ),
+    maxOracleAgeSecs: decodePolicyNumber(
+      raw.max_oracle_age_secs,
+      "max_oracle_age_secs",
+      1,
+      MAX_ORACLE_AGE_SECS,
+    ),
+    keeperFeeBps: decodePolicyNumber(
+      raw.keeper_fee_bps,
+      "keeper_fee_bps",
+      0,
+      MAX_KEEPER_FEE_BPS,
+    ),
   };
 }
 
@@ -451,17 +506,70 @@ export async function getSmartAccountPolicyRule(
     "get_rule",
   );
   if (raw === null || raw === undefined) return null;
+  const amountIn = BigInt(raw.amount_in);
+  const remainingIn = BigInt(raw.remaining_in);
+  if (amountIn <= 0n || remainingIn < 0n) {
+    throw new Error("invalid smart-account policy rule amount");
+  }
   return {
     tokenIn: String(raw.token_in),
     tokenOut: String(raw.token_out),
-    amountIn: BigInt(raw.amount_in),
-    remainingIn: BigInt(raw.remaining_in),
-    intervalSecs: Number(raw.interval_secs),
-    nextRunAt: Number(raw.next_run_at),
-    expiresAt: Number(raw.expires_at),
-    maxSlippageBps: Number(raw.max_slippage_bps),
+    amountIn,
+    remainingIn,
+    intervalSecs: decodePolicyNumber(
+      raw.interval_secs,
+      "interval_secs",
+      0,
+      Number.MAX_SAFE_INTEGER,
+    ),
+    nextRunAt: decodePolicyNumber(
+      raw.next_run_at,
+      "next_run_at",
+      0,
+      Number.MAX_SAFE_INTEGER,
+    ),
+    expiresAt: decodePolicyNumber(
+      raw.expires_at,
+      "expires_at",
+      0,
+      Number.MAX_SAFE_INTEGER,
+    ),
+    maxSlippageBps: decodePolicyNumber(
+      raw.max_slippage_bps,
+      "max_slippage_bps",
+      0,
+      MAX_SLIPPAGE_BPS,
+    ),
     keeperFeeTo: String(raw.keeper_fee_to),
     status: decodeRuleStatus(raw.status),
+  };
+}
+
+/** Read the policy `get_pending_fee` view. Returns null when no fee is unclaimed. */
+export async function getSmartAccountPendingFee(
+  server: rpc.Server,
+  networkPassphrase: string,
+  source: string,
+  policy: string,
+): Promise<SmartAccountPendingFee | null> {
+  assertTestnet(networkPassphrase);
+  const contract = contractAddress(policy, "policy").toString();
+  const raw = await simulateView<RawPendingFee | null>(
+    server,
+    networkPassphrase,
+    source,
+    contract,
+    "get_pending_fee",
+  );
+  if (raw === null || raw === undefined) return null;
+  const maxAmount = BigInt(raw.max_amount);
+  if (maxAmount <= 0n) {
+    throw new Error("invalid smart-account pending fee amount");
+  }
+  return {
+    token: String(raw.token),
+    recipient: String(raw.recipient),
+    maxAmount,
   };
 }
 
@@ -474,12 +582,15 @@ export async function isSmartAccountPolicyPaused(
 ): Promise<boolean> {
   assertTestnet(networkPassphrase);
   const contract = contractAddress(policy, "policy").toString();
-  const raw = await simulateView<boolean>(
+  const raw = await simulateView<unknown>(
     server,
     networkPassphrase,
     source,
     contract,
     "is_paused",
   );
-  return Boolean(raw);
+  if (typeof raw !== "boolean") {
+    throw new Error("smart-account policy is_paused view returned a non-boolean value");
+  }
+  return raw;
 }

@@ -1500,6 +1500,28 @@ fn enforce_fee_rejects_before_swap_wrong_fields_and_cap() {
 }
 
 #[test]
+fn get_pending_fee_view_tracks_allowance() {
+    let f = setup_with_fee(200, 300, 25);
+    default_rule(&f);
+    let client = SmartAccountDcaPolicyClient::new(&f.env, &f.policy_id);
+    let chain = chain_xdr(&f.env, &f.xlm, &f.quote);
+    f.env.ledger().set_timestamp(NOW + 60);
+
+    assert_eq!(client.get_pending_fee(), None);
+    enforce_ok(&f, &chain, 10 * XLM_UNIT, 10_000_000);
+    let pending = client.get_pending_fee().unwrap();
+    assert_eq!(pending.token, f.quote);
+    assert_eq!(pending.recipient, f.fee_to);
+    assert_eq!(pending.max_amount, 25_000);
+
+    assert_eq!(
+        enforce_fee(&f, &f.account, &f.quote, &f.fee_to, 25_000),
+        Ok(())
+    );
+    assert_eq!(client.get_pending_fee(), None);
+}
+
+#[test]
 fn enforce_rejects_when_fee_would_push_net_below_floor() {
     let f = setup_with_fee(200, 300, 100); // 1% fee, the cap
     default_rule(&f);

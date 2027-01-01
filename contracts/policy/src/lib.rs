@@ -293,6 +293,10 @@ impl SmartAccountDcaPolicy {
         Self::maybe_load_rule(&env)
     }
 
+    pub fn get_pending_fee(env: Env) -> Option<PendingFee> {
+        env.storage().persistent().get(&DataKey::PendingFee)
+    }
+
     pub fn is_paused(env: Env) -> bool {
         env.storage()
             .instance()
