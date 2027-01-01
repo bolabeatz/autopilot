@@ -819,3 +819,10 @@ Notes (2027-01-01):
 - **Web query defaults.** An empty `policy` query value now falls back to `SMART_ACCOUNT_POLICY`, and empty `STELLAR_NETWORK` or `NETWORK_PASSPHRASE` values use the testnet defaults, matching the other env loaders.
 - **Tests.** Focused tick, CLI view, web view and store tests: 31 passed (17 tick, 2 CLI view, 3 web view, 9 store). `npm run typecheck` and `git diff --check` passed. No store or contract code changed.
 - **Residual limits.** Testnet only; no deployment, no live testnet run, no audit. Two keeper processes can still submit a pending swap or fee before either saves its hash. A failed KV save after a send leaves the hash in the row and log only.
+
+## 2027-01-01: CLI check against temporary Postgres store (no deploy)
+
+Notes (2027-01-01):
+- **Test.** Extended `apps/keeper/src/__tests__/postgres.test.ts` with a focused check that runs the real `scripts/smart-account-ticks.ts` CLI against the temporary Postgres 17.12 database. It checks the backend line shows `postgres`, the policy row count, newest-first order, waiting reason, swap and fee hashes, and amounts. `npm run test:postgres` now runs 2 tests (shared store plus CLI view).
+- **Checks.** `npm run typecheck` and `git diff --check` passed; `npm run test:postgres` passed 2 tests and stopped and removed the temporary Postgres. No store or contract code changed.
+- **Limits.** Testnet only; no deployment, no live testnet run, no audit.
