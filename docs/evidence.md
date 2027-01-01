@@ -848,3 +848,14 @@ Notes (2027-01-01):
 - **Landing proofs.** `apps/web/lib/proofs.ts` now lists the current factory deploy `447093e7…a00d` (ledger 6500147), the 2026-12-29 full-pass vault, keeper fills, cancel and withdraw transactions (ledgers 6500378–6500419) instead of the retired factory `375f2466…d216a0` run (ledgers 6383502–6402050). `ProofStrip` computes its ledger range from the list so the heading cannot drift.
 - **Build.** `npm run build -w web` passed. The live Railway landing page still shows the old proof strip until this branch is merged and deployed; live `/operator/smart-account` currently answers 404. `GET /api/health` on the live host is ok, with the current factory, oracle, demo pool and shared Postgres.
 - **No deploy.** Uncommitted; no deployment or testnet state changed.
+
+## 2027-01-01: Merge and deploy to Railway (commit `a9dff7f`)
+
+Notes (2027-01-01):
+- **Merge and push.** Fast-forwarded `main` from `c123726` to `a9dff7f` and pushed `origin/main`. This puts the smart-account backoff, per-policy store lock and landing proof strip on `main`.
+- **Deploy.** Uploaded the local tree at `a9dff7f` to Railway project `autopilot`, environment `production` with `railway up --service web --detach` and `railway up --service keeper --detach`.
+  - `web` deployment `7ec238f5-7185-4e5f-8151-a2e4c2e3461f` (created 2027-01-01T08:13:56Z): SUCCESS at ~08:15:25Z.
+  - `keeper` deployment `ad47dd9f-9fb9-4efd-891f-2db880ac5135` (created 2027-01-01T08:14:10Z): SUCCESS at ~08:15:51Z.
+- **Live checks.** `GET https://autopilot-stellar.up.railway.app/` -> HTTP 200. The proof strip shows `Ledger 6500147 – 6500419`, `Factory deployed 447093e7…9ba00d`, and the new vault, keeper fills, cancel and withdraw rows. `GET /api/health` -> `ok: true` (current factory, oracle feed, demo pool quote, keeper funded, shared Postgres database writable). `GET /api/monitor` -> `ok: true`, `activeOrders: 1`, `missedFills: 0`, `stuckPending: 0`, `findings: []`.
+- **Tokens.** Temporary project tokens `deploy-main-web-2027-01-01` and `deploy-main-keeper-2027-01-01` were deleted after use; the project token list is empty. No secret is in the repo.
+- **Testnet only.** No contract change, no testnet state change and no audit.

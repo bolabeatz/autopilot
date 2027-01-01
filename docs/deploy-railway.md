@@ -73,6 +73,14 @@ Limits of this rollout:
 - Shared-DB mode was checked locally against a temporary Postgres instance (two simultaneous processes, shared reads/writes, duplicate fill dedupe, advisory-lock schema creation) and with SQLite tests, and is now running on Railway with both services verified. `npm run test:postgres` now starts a temporary Postgres 17.12 server and runs that integration test automatically without a manual database.
 - The shared database has no rows copied from the old SQLite caches. Waiting and failed rows created before rollout stay only in the old SQLite files until rollback.
 
+## Checks (2027-01-01 08:14-08:16 UTC, main deployed, commit `a9dff7f`)
+
+- Merge: `main` fast-forwarded from `c123726` to `a9dff7f` and pushed to `origin/main` (smart-account backoff, per-policy store lock and landing proof strip).
+- `web` deployment `7ec238f5-7185-4e5f-8151-a2e4c2e3461f`: SUCCESS (created 2027-01-01T08:13:56Z, success at ~08:15:25Z). Uploaded the local tree at `a9dff7f` with `railway up --service web --detach`.
+- `keeper` deployment `ad47dd9f-9fb9-4efd-891f-2db880ac5135`: SUCCESS (created 2027-01-01T08:14:10Z, success at ~08:15:51Z). Uploaded the local tree at `a9dff7f` with `railway up --service keeper --detach`.
+- Live checks: `GET /` -> HTTP 200 and shows the updated proof strip: `Ledger 6500147 – 6500419`, `Factory deployed 447093e7…9ba00d`, and the new vault, keeper fills, cancel and withdraw rows. `GET /api/health` -> `ok: true` (current factory, oracle feed, demo pool quote, keeper funded, shared Postgres database writable). `GET /api/monitor` -> `ok: true`, `activeOrders: 1`, no findings.
+- Temporary project tokens `deploy-main-web-2027-01-01` and `deploy-main-keeper-2027-01-01` were deleted after use; the project token list is empty.
+
 ## Checks (2026-12-30 10:28-10:29 UTC, Railway Postgres provisioned, keeper then web rolled out)
 
 - `Postgres` service `695fbe27-f5f5-420f-932d-e5fe9e026ecc`, image `postgres:17-alpine`, deployment `453a3778-959b-4c78-a661-175ea209d402`: SUCCESS, volume `postgres-volume` (`c2d9aa22-e2a7-432d-99d3-4e023d22f721`) READY at `/var/lib/postgresql/data` in region `iad`. Logs: `PostgreSQL 17.12`, `listening on IPv4 address "0.0.0.0", port 5432`, `database system is ready to accept connections`. No public domain.
