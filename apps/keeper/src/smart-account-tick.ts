@@ -2,6 +2,7 @@ import {
   TESTNET_PASSPHRASE,
   computeOracleFloor,
   getAquariusQuote,
+  getSmartAccountPendingFee,
   getSmartAccountPolicyConfig,
   getSmartAccountPolicyRule,
   isOracleFresh,
@@ -17,7 +18,13 @@ import {
   type SmartAccountRule,
   type SubmitResult,
 } from "@autopilot/sdk";
-import type { ChainCtx } from "./chain.js";
+import { checkTx, type ChainCtx } from "./chain.js";
+import type {
+  InsertSmartAccountTickInput,
+  SmartAccountTickAction,
+  SmartAccountTickRow,
+} from "./db.js";
+import { shouldRecordWaiting } from "./decide.js";
 import type { SmartAccountEnv } from "./smart-account-env.js";
 import {
   submitSmartAccountFeeTransfer,
@@ -34,16 +41,20 @@ import {
  * swap rule and, after a confirmed swap, the separate token fee transfer with
  * the fee rule for the output token. It needs a deployed smart account, policy
  * contract and installed context rules.
+ *
+ * Before a new swap, a later tick checks any pending swap or fee transaction
+ * hash saved in the keeper store, and reads the policy `get_pending_fee` view
+ * to claim an unclaimed fee from an earlier run.
  */
 
-export type SmartAccountTickAction =
-  | "disabled"
-  | "waiting"
-  | "swap_pending"
-  | "swap_failed"
-  | "fee_pending"
-  | "fee_failed"
-  | "done";
+const PENDING_TX_TIMEOUT_SECS = 300;
+
+export interface SmartAccountTickStore {
+  getKv(key: string): Promise<string | null>;
+  setKv(key: string, value: string): Promise<void>;
+  insertSmartAccountTick(input: InsertSmartAccountTickInput): Promise<void>;
+  getSmartAccountTicks(policy: string, limit?: number): Promise<SmartAccountTickRow[]>;
+}
 
 export interface SmartAccountTickOptions {
   config: SmartAccountEnv;
@@ -53,6 +64,8 @@ export interface SmartAccountTickOptions {
   fetchImpl?: typeof fetch;
   swapAuth?: SmartAccountAuthOptions;
   feeAuth?: SmartAccountAuthOptions;
+  /** Keeper store for pending transaction state and tick result rows. */
+  store?: SmartAccountTickStore;
 }
 
 export interface SmartAccountTickSummary {
@@ -64,12 +77,46 @@ export interface SmartAccountTickSummary {
   feeAmount?: string;
 }
 
+interface PendingTxState {
+  hash: string;
+  submittedAt: number;
+  swapHash?: string;
+}
+
 function shortError(err: unknown, max = 160): string {
   const text = err instanceof Error ? err.message : String(err);
   return text.replace(/\s+/g, " ").slice(0, max);
 }
 
-export async function runSmartAccountTick(
+function decodePendingTx(raw: string | null): PendingTxState | null {
+  if (!raw) return null;
+  try {
+    const value = JSON.parse(raw) as unknown;
+    if (typeof value !== "object" || value === null) return null;
+    const record = value as Record<string, unknown>;
+    if (typeof record.hash !== "string" || record.hash.length === 0) return null;
+    if (
+      typeof record.submittedAt !== "number" ||
+      !Number.isFinite(record.submittedAt) ||
+      record.submittedAt < 0
+    ) {
+      return null;
+    }
+    if (record.swapHash !== undefined) {
+      if (typeof record.swapHash !== "string" || record.swapHash.length === 0) return null;
+      return { hash: record.hash, submittedAt: record.submittedAt, swapHash: record.swapHash };
+    }
+    return { hash: record.hash, submittedAt: record.submittedAt };
+  } catch {
+    return null;
+  }
+}
+
+function pendingKey(kind: "swap" | "fee", policy: string): string {
+  return `smart_account:pending_${kind}:${policy}`;
+}
+
+async function executeSmartAccountTick(
   chain: ChainCtx,
   options: SmartAccountTickOptions,
 ): Promise<SmartAccountTickSummary> {
@@ -90,6 +137,50 @@ export async function runSmartAccountTick(
   const wait = (reason: string, detail?: string): SmartAccountTickSummary => {
     log(`${reason}${detail ? `: ${detail}` : ""}`);
     return { action: "waiting", reason };
+  };
+  if (config.policy !== policy) {
+    return wait("config_mismatch", "SMART_ACCOUNT_POLICY does not match the policy argument");
+  }
+
+  const store = options.store;
+  const swapKey = pendingKey("swap", policy);
+  const feeKey = pendingKey("fee", policy);
+  const readState = async (
+    key: string,
+    label: "swap" | "fee",
+  ): Promise<PendingTxState | null> => {
+    if (!store) return null;
+    const raw = await store.getKv(key);
+    if (!raw) return null;
+    const state = decodePendingTx(raw);
+    if (!state) throw new Error(`invalid pending ${label} state`);
+    return state;
+  };
+  const saveState = async (
+    key: string,
+    hash: string,
+    swapHash?: string,
+  ): Promise<boolean> => {
+    if (!store) return true;
+    try {
+      const value: Record<string, string | number> = { hash, submittedAt: now };
+      if (swapHash) value.swapHash = swapHash;
+      await store.setKv(key, JSON.stringify(value));
+      return true;
+    } catch (err) {
+      log(`pending state save failed: ${shortError(err)}`);
+      return false;
+    }
+  };
+  const clearState = async (key: string): Promise<boolean> => {
+    if (!store) return true;
+    try {
+      await store.setKv(key, "");
+      return true;
+    } catch (err) {
+      log(`pending state clear failed: ${shortError(err)}`);
+      return false;
+    }
   };
 
   let policyConfig: SmartAccountPolicyConfig;
@@ -112,6 +203,192 @@ export async function runSmartAccountTick(
     return wait("config_mismatch", "env values do not match the policy config");
   }
 
+  let pendingSwap: PendingTxState | null;
+  let pendingFeeTx: PendingTxState | null;
+  try {
+    pendingSwap = await readState(swapKey, "swap");
+    pendingFeeTx = await readState(feeKey, "fee");
+  } catch (err) {
+    return wait("rpc_error", shortError(err));
+  }
+
+  let recoveredSwapHash: string | undefined;
+  if (pendingSwap) {
+    let txState: "SUCCESS" | "FAILED" | "NOT_FOUND";
+    try {
+      txState = await checkTx(chain, pendingSwap.hash);
+    } catch (err) {
+      return wait("rpc_error", shortError(err));
+    }
+    if (txState === "SUCCESS") {
+      if (!(await clearState(swapKey))) {
+        return wait("rpc_error", "could not clear pending swap state");
+      }
+      recoveredSwapHash = pendingSwap.hash;
+      log(`pending swap ${pendingSwap.hash} confirmed`);
+    } else if (txState === "FAILED") {
+      if (!(await clearState(swapKey))) {
+        return wait("rpc_error", "could not clear pending swap state");
+      }
+      return {
+        action: "swap_failed",
+        reason: "recovered_swap_failed",
+        swapHash: pendingSwap.hash,
+      };
+    } else if (now - pendingSwap.submittedAt > PENDING_TX_TIMEOUT_SECS) {
+      if (!(await clearState(swapKey))) {
+        return wait("rpc_error", "could not clear pending swap state");
+      }
+      log(`pending swap ${pendingSwap.hash} timed out; clearing state`);
+      return {
+        action: "waiting",
+        reason: "pending_swap_timeout",
+        swapHash: pendingSwap.hash,
+      };
+    } else {
+      return {
+        action: "swap_pending",
+        reason: "pending_swap",
+        swapHash: pendingSwap.hash,
+      };
+    }
+  }
+
+  if (pendingFeeTx) {
+    const feeSwapHash = pendingFeeTx.swapHash ?? recoveredSwapHash;
+    let txState: "SUCCESS" | "FAILED" | "NOT_FOUND";
+    try {
+      txState = await checkTx(chain, pendingFeeTx.hash);
+    } catch (err) {
+      return wait("rpc_error", shortError(err));
+    }
+    if (txState === "SUCCESS") {
+      if (!(await clearState(feeKey))) {
+        return wait("rpc_error", "could not clear pending fee state");
+      }
+      log(`pending fee ${pendingFeeTx.hash} confirmed`);
+      return {
+        action: "recovered",
+        reason: "recovered_fee",
+        swapHash: feeSwapHash,
+        feeHash: pendingFeeTx.hash,
+      };
+    } else if (txState === "FAILED") {
+      if (!(await clearState(feeKey))) {
+        return wait("rpc_error", "could not clear pending fee state");
+      }
+      log(`pending fee ${pendingFeeTx.hash} failed; clearing state`);
+      return {
+        action: "fee_failed",
+        reason: "recovered_fee_failed",
+        swapHash: feeSwapHash,
+        feeHash: pendingFeeTx.hash,
+      };
+    } else if (now - pendingFeeTx.submittedAt > PENDING_TX_TIMEOUT_SECS) {
+      if (!(await clearState(feeKey))) {
+        return wait("rpc_error", "could not clear pending fee state");
+      }
+      log(`pending fee ${pendingFeeTx.hash} timed out; clearing state`);
+      return {
+        action: "waiting",
+        reason: "pending_fee_timeout",
+        swapHash: feeSwapHash,
+        feeHash: pendingFeeTx.hash,
+      };
+    } else {
+      return {
+        action: "fee_pending",
+        reason: "pending_fee",
+        swapHash: feeSwapHash,
+        feeHash: pendingFeeTx.hash,
+      };
+    }
+  }
+
+  let pendingFee;
+  try {
+    pendingFee = await getSmartAccountPendingFee(
+      chain.server,
+      chain.networkPassphrase,
+      source,
+      policy,
+    );
+  } catch (err) {
+    return wait("rpc_error", shortError(err));
+  }
+  if (pendingFee) {
+    if (pendingFee.recipient !== config.feeRecipient) {
+      return wait(
+        "config_mismatch",
+        "pending fee recipient does not match SMART_ACCOUNT_FEE_RECIPIENT",
+      );
+    }
+    let feeRuleId: number;
+    if (pendingFee.token === config.tokens.xlm) {
+      feeRuleId = config.feeRuleIds.xlm;
+    } else if (pendingFee.token === config.tokens.usdc) {
+      feeRuleId = config.feeRuleIds.usdc;
+    } else {
+      return wait("config_mismatch", "pending fee token is not a pinned testnet token");
+    }
+
+    let feeResult: SubmitResult;
+    try {
+      feeResult = await submitSmartAccountFeeTransfer(
+        chain,
+        {
+          smartAccount: config.smartAccount,
+          feeRuleId,
+          token: pendingFee.token,
+          recipient: config.feeRecipient,
+          amount: pendingFee.maxAmount,
+        },
+        options.feeAuth ?? {},
+      );
+    } catch (err) {
+      return {
+        action: "fee_failed",
+        reason: shortError(err),
+        swapHash: recoveredSwapHash,
+        feeAmount: pendingFee.maxAmount.toString(),
+      };
+    }
+    if (feeResult.status === "FAILED") {
+      return {
+        action: "fee_failed",
+        reason: feeResult.error ?? "fee transfer failed",
+        swapHash: recoveredSwapHash,
+        feeHash: feeResult.hash,
+        feeAmount: pendingFee.maxAmount.toString(),
+      };
+    }
+    if (feeResult.status !== "SUCCESS") {
+      const saved = await saveState(feeKey, feeResult.hash, recoveredSwapHash);
+      return {
+        action: "fee_pending",
+        reason: saved ? "pending_fee" : "pending_state_save_failed",
+        swapHash: recoveredSwapHash,
+        feeHash: feeResult.hash,
+        feeAmount: pendingFee.maxAmount.toString(),
+      };
+    }
+    log(`recovered unclaimed fee in ${feeResult.hash}${recoveredSwapHash ? ` for swap ${recoveredSwapHash}` : ""}`);
+    return {
+      action: "recovered",
+      reason: "recovered_fee",
+      swapHash: recoveredSwapHash,
+      feeHash: feeResult.hash,
+      feeAmount: pendingFee.maxAmount.toString(),
+    };
+  }
+  if (recoveredSwapHash) {
+    return {
+      action: "recovered",
+      reason: "recovered_swap",
+      swapHash: recoveredSwapHash,
+    };
+  }
+
   let rule: SmartAccountRule | null;
   try {
     rule = await getSmartAccountPolicyRule(chain.server, chain.networkPassphrase, source, policy);
@@ -119,6 +396,7 @@ export async function runSmartAccountTick(
     return wait("rpc_error", shortError(err));
   }
   if (!rule) return wait("no_rule");
+  if (rule.remainingIn < rule.amountIn) return wait("budget_exhausted");
 
   let sellXlm: boolean;
   let feeRuleId: number;
@@ -237,8 +515,10 @@ export async function runSmartAccountTick(
     };
   }
   if (swapResult.status !== "SUCCESS") {
+    const saved = await saveState(swapKey, swapResult.hash);
     return {
       action: "swap_pending",
+      reason: saved ? "pending_swap" : "pending_state_save_failed",
       swapHash: swapResult.hash,
       minOut: minOut.toString(),
       feeAmount: feeAmount.toString(),
@@ -287,8 +567,10 @@ export async function runSmartAccountTick(
     };
   }
   if (feeResult.status !== "SUCCESS") {
+    const saved = await saveState(feeKey, feeResult.hash, swapResult.hash);
     return {
       action: "fee_pending",
+      reason: saved ? "pending_fee" : "pending_state_save_failed",
       swapHash: swapResult.hash,
       feeHash: feeResult.hash,
       minOut: minOut.toString(),
@@ -303,4 +585,52 @@ export async function runSmartAccountTick(
     minOut: minOut.toString(),
     feeAmount: feeAmount.toString(),
   };
+}
+
+async function recordSmartAccountTick(
+  store: SmartAccountTickStore,
+  options: SmartAccountTickOptions,
+  summary: SmartAccountTickSummary,
+): Promise<void> {
+  const at = options.now ? options.now() : Math.floor(Date.now() / 1000);
+  if (summary.action === "waiting" && summary.reason !== undefined) {
+    const last = (await store.getSmartAccountTicks(options.policy, 1))[0];
+    if (
+      last &&
+      !shouldRecordWaiting(
+        { at: last.at, result: last.action, reason: last.reason },
+        summary.reason,
+        at,
+      )
+    ) {
+      return;
+    }
+  }
+  await store.insertSmartAccountTick({
+    policy: options.policy,
+    smartAccount: options.config.smartAccount,
+    at,
+    action: summary.action,
+    reason: summary.reason ?? null,
+    swapHash: summary.swapHash ?? null,
+    feeHash: summary.feeHash ?? null,
+    minOut: summary.minOut ?? null,
+    feeAmount: summary.feeAmount ?? null,
+  });
+}
+
+export async function runSmartAccountTick(
+  chain: ChainCtx,
+  options: SmartAccountTickOptions,
+): Promise<SmartAccountTickSummary> {
+  const summary = await executeSmartAccountTick(chain, options);
+  if (options.store) {
+    try {
+      await recordSmartAccountTick(options.store, options, summary);
+    } catch (err) {
+      const log = options.log ?? (() => {});
+      log(`smart-account tick result save failed: ${shortError(err)}`);
+    }
+  }
+  return summary;
 }

@@ -17,7 +17,7 @@ import {
   buildOpenZeppelinAuthPayload,
 } from "@autopilot/sdk";
 import type { ChainCtx } from "../chain.js";
-import type { Db } from "../db.js";
+import type { Db, InsertSmartAccountTickInput, SmartAccountTickRow } from "../db.js";
 import { tick } from "../loop.js";
 import type { SmartAccountEnv } from "../smart-account-env.js";
 import { runSmartAccountTick } from "../smart-account-tick.js";
@@ -77,6 +77,7 @@ interface FakeState {
   rule?: RuleState | null;
   oracleTimestamp?: number;
   balance?: bigint;
+  pendingFee?: { token: string; recipient: string; maxAmount: bigint } | null;
 }
 
 const addrVal = (value: string): xdr.ScVal => Address.fromString(value).toScVal();
@@ -149,6 +150,14 @@ function simulateResponse(call: InvokeCall, state: FakeState): xdr.ScVal {
       return rule ? ruleResponse(rule) : xdr.ScVal.scvVoid();
     }
     if (call.fn === "is_paused") return boolVal(Boolean(state.paused));
+    if (call.fn === "get_pending_fee") {
+      if (!state.pendingFee) return xdr.ScVal.scvVoid();
+      return mapVal([
+        ["token", addrVal(state.pendingFee.token)],
+        ["recipient", addrVal(state.pendingFee.recipient)],
+        ["max_amount", i128Val(state.pendingFee.maxAmount)],
+      ]);
+    }
   }
   if (call.contract === ORACLE) {
     if (call.fn === "decimals") return u32Val(7);
@@ -167,7 +176,15 @@ function simulateResponse(call: InvokeCall, state: FakeState): xdr.ScVal {
 
 function fakeServer(
   state: FakeState = {},
-  options: { sendStatus?: "ERROR" | "PENDING" } = {},
+  options: {
+    sendStatus?: "ERROR" | "PENDING";
+    pollStatus?:
+      | "SUCCESS"
+      | "FAILED"
+      | "PENDING"
+      | ((sendIndex: number) => "SUCCESS" | "FAILED" | "PENDING");
+    txStatuses?: Record<string, "SUCCESS" | "FAILED" | "NOT_FOUND">;
+  } = {},
 ): {
   chain: ChainCtx;
   sent: Transaction[];
@@ -182,6 +199,10 @@ function fakeServer(
       return new Account(keeper.publicKey(), "1");
     },
     getLatestLedger: async () => ({ sequence: 500 }),
+    getTransaction: async (hash: string) => ({
+      status: options.txStatuses?.[hash] ?? "NOT_FOUND",
+      hash,
+    }),
     simulateTransaction: async (tx: Transaction) => {
       calls.simulate += 1;
       return { result: { retval: simulateResponse(invokeOf(tx), state) } };
@@ -198,7 +219,12 @@ function fakeServer(
       }
       return { hash: `hash-${calls.send}`, status: "PENDING" };
     },
-    pollTransaction: async () => ({ status: "SUCCESS" }),
+    pollTransaction: async () => ({
+      status:
+        typeof options.pollStatus === "function"
+          ? options.pollStatus(calls.send)
+          : options.pollStatus ?? "SUCCESS",
+    }),
   } as unknown as rpc.Server;
   const chain: ChainCtx = {
     server,
@@ -227,6 +253,43 @@ function fakeQuoteFetch(
       }),
     };
   }) as unknown as typeof fetch;
+}
+
+function fakeStore(initial: Record<string, string> = {}) {
+  const data = new Map(Object.entries(initial));
+  const ticks: InsertSmartAccountTickInput[] = [];
+  const rows: SmartAccountTickRow[] = [];
+  return {
+    store: {
+      getKv: async (key: string) => data.get(key) ?? null,
+      setKv: async (key: string, value: string) => {
+        data.set(key, value);
+      },
+      insertSmartAccountTick: async (input: InsertSmartAccountTickInput) => {
+        ticks.push(input);
+        rows.push({
+          policy: input.policy,
+          smart_account: input.smartAccount,
+          at: input.at,
+          action: input.action,
+          reason: input.reason ?? null,
+          swap_hash: input.swapHash ?? null,
+          fee_hash: input.feeHash ?? null,
+          min_out: input.minOut ?? null,
+          fee_amount: input.feeAmount ?? null,
+        });
+      },
+      getSmartAccountTicks: async (policy: string, limit = 20) =>
+        rows
+          .map((row, index) => ({ row, index }))
+          .filter(({ row }) => row.policy === policy)
+          .sort((a, b) => b.row.at - a.row.at || b.index - a.index)
+          .slice(0, limit)
+          .map(({ row }) => row),
+    },
+    ticks,
+    get: (key: string) => data.get(key) ?? null,
+  };
 }
 
 function authPayloadOf(tx: Transaction): string {
@@ -328,6 +391,37 @@ describe("smart-account tick pass", () => {
         config: { ...CONFIG, feeRecipient: Keypair.random().publicKey() },
         expected: "config_mismatch",
       },
+      {
+        name: "policy argument mismatch",
+        config: { ...CONFIG, policy: ORACLE },
+        expected: "config_mismatch",
+      },
+      {
+        name: "budget exhausted",
+        state: { rule: { ...DEFAULT_RULE, remainingIn: AMOUNT_IN - 1n } },
+        expected: "budget_exhausted",
+      },
+      {
+        name: "unknown rule status",
+        state: { rule: { ...DEFAULT_RULE, status: 9 } },
+        expected: "rpc_error",
+      },
+      {
+        name: "invalid keeper fee bps",
+        state: { keeperFeeBps: 101 },
+        expected: "rpc_error",
+      },
+      {
+        name: "pending fee recipient mismatch",
+        state: {
+          pendingFee: {
+            token: TESTNET_USDC_SAC,
+            recipient: Keypair.random().publicKey(),
+            maxAmount: 25_000n,
+          },
+        },
+        expected: "config_mismatch",
+      },
     ];
 
     for (const testCase of cases) {
@@ -383,8 +477,442 @@ describe("smart-account tick pass", () => {
     expect(mainnet.calls.send).toBe(0);
   });
 
+  it("recovers a pending swap on a later tick and claims its unclaimed fee", async () => {
+    const mem = fakeStore();
+    const first = fakeServer(
+      {},
+      { pollStatus: (send) => (send === 1 ? "PENDING" : "SUCCESS") },
+    );
+    const firstResult = await runSmartAccountTick(first.chain, {
+      config: CONFIG,
+      policy: POLICY,
+      now: () => NOW,
+      fetchImpl: fakeQuoteFetch(),
+      store: mem.store,
+    });
+    expect(firstResult.action).toBe("swap_pending");
+    expect(firstResult.reason).toBe("pending_swap");
+    expect(first.calls.send).toBe(1);
+    expect(mem.get(`smart_account:pending_swap:${POLICY}`)).toContain("hash-1");
+
+    const second = fakeServer(
+      {
+        pendingFee: {
+          token: TESTNET_USDC_SAC,
+          recipient: FEE_RECIPIENT,
+          maxAmount: 247_500n,
+        },
+      },
+      { txStatuses: { "hash-1": "SUCCESS" } },
+    );
+    const secondResult = await runSmartAccountTick(second.chain, {
+      config: CONFIG,
+      policy: POLICY,
+      now: () => NOW,
+      fetchImpl: fakeQuoteFetch(),
+      store: mem.store,
+    });
+    expect(secondResult.action).toBe("recovered");
+    expect(secondResult.reason).toBe("recovered_fee");
+    expect(secondResult.swapHash).toBe("hash-1");
+    expect(secondResult.feeAmount).toBe("247500");
+    expect(second.calls.send).toBe(1);
+    expect(mem.get(`smart_account:pending_swap:${POLICY}`)).toBe("");
+    const fee = invokeOf(second.sent[0]!);
+    expect(fee.contract).toBe(TESTNET_USDC_SAC);
+    expect(scValToNative(fee.args[2]!)).toBe(247_500n);
+    expect(authPayloadOf(second.sent[0]!)).toBe(
+      buildOpenZeppelinAuthPayload(2).toXDR("base64"),
+    );
+  });
+
+  it("waits on a still-pending swap and clears a failed one without sending", async () => {
+    const swapKey = `smart_account:pending_swap:${POLICY}`;
+    const waitingStore = fakeStore({
+      [swapKey]: JSON.stringify({ hash: "pending-swap", submittedAt: NOW - 10 }),
+    });
+    const waiting = fakeServer({}, { txStatuses: { "pending-swap": "NOT_FOUND" } });
+    const waitingResult = await runSmartAccountTick(waiting.chain, {
+      config: CONFIG,
+      policy: POLICY,
+      now: () => NOW,
+      fetchImpl: fakeQuoteFetch(),
+      store: waitingStore.store,
+    });
+    expect(waitingResult.action).toBe("swap_pending");
+    expect(waitingResult.reason).toBe("pending_swap");
+    expect(waitingResult.swapHash).toBe("pending-swap");
+    expect(waiting.calls.send).toBe(0);
+    expect(waiting.calls.prepare).toBe(0);
+    expect(waitingStore.get(swapKey)).toContain("pending-swap");
+
+    const failedStore = fakeStore({
+      [swapKey]: JSON.stringify({ hash: "failed-swap", submittedAt: NOW - 10 }),
+    });
+    const failed = fakeServer({}, { txStatuses: { "failed-swap": "FAILED" } });
+    const failedResult = await runSmartAccountTick(failed.chain, {
+      config: CONFIG,
+      policy: POLICY,
+      now: () => NOW,
+      fetchImpl: fakeQuoteFetch(),
+      store: failedStore.store,
+    });
+    expect(failedResult.action).toBe("swap_failed");
+    expect(failedResult.reason).toBe("recovered_swap_failed");
+    expect(failedResult.swapHash).toBe("failed-swap");
+    expect(failed.calls.send).toBe(0);
+    expect(failedStore.get(swapKey)).toBe("");
+  });
+
+  it("claims an unclaimed fee from an earlier run even when the rule is not due", async () => {
+    const mem = fakeStore();
+    const fake = fakeServer({
+      rule: { ...DEFAULT_RULE, nextRunAt: NOW + 60 },
+      pendingFee: {
+        token: TESTNET_XLM_SAC,
+        recipient: FEE_RECIPIENT,
+        maxAmount: 247_500n,
+      },
+    });
+    const result = await runSmartAccountTick(fake.chain, {
+      config: CONFIG,
+      policy: POLICY,
+      now: () => NOW,
+      fetchImpl: fakeQuoteFetch(),
+      store: mem.store,
+    });
+    expect(result.action).toBe("recovered");
+    expect(result.reason).toBe("recovered_fee");
+    expect(result.feeAmount).toBe("247500");
+    expect(fake.calls.send).toBe(1);
+    const fee = invokeOf(fake.sent[0]!);
+    expect(fee.contract).toBe(TESTNET_XLM_SAC);
+    expect(fee.fn).toBe("transfer");
+    expect(scValToNative(fee.args[2]!)).toBe(247_500n);
+    expect(authPayloadOf(fake.sent[0]!)).toBe(
+      buildOpenZeppelinAuthPayload(1).toXDR("base64"),
+    );
+  });
+
+  it("checks a pending fee transaction on a later tick", async () => {
+    const mem = fakeStore();
+    const first = fakeServer(
+      {},
+      { pollStatus: (send) => (send === 1 ? "SUCCESS" : "PENDING") },
+    );
+    const firstResult = await runSmartAccountTick(first.chain, {
+      config: CONFIG,
+      policy: POLICY,
+      now: () => NOW,
+      fetchImpl: fakeQuoteFetch(),
+      store: mem.store,
+    });
+    expect(firstResult.action).toBe("fee_pending");
+    expect(first.calls.send).toBe(2);
+    expect(mem.get(`smart_account:pending_fee:${POLICY}`)).toContain("hash-2");
+    expect(mem.get(`smart_account:pending_fee:${POLICY}`)).toContain("hash-1");
+
+    const pendingFee = {
+      token: TESTNET_USDC_SAC,
+      recipient: FEE_RECIPIENT,
+      maxAmount: 247_500n,
+    };
+    const waiting = fakeServer({ pendingFee }, { txStatuses: { "hash-2": "NOT_FOUND" } });
+    const waitingResult = await runSmartAccountTick(waiting.chain, {
+      config: CONFIG,
+      policy: POLICY,
+      now: () => NOW,
+      fetchImpl: fakeQuoteFetch(),
+      store: mem.store,
+    });
+    expect(waitingResult.action).toBe("fee_pending");
+    expect(waitingResult.swapHash).toBe("hash-1");
+    expect(waitingResult.feeHash).toBe("hash-2");
+    expect(waiting.calls.send).toBe(0);
+
+    const settled = fakeServer({ pendingFee }, { txStatuses: { "hash-2": "SUCCESS" } });
+    const settledResult = await runSmartAccountTick(settled.chain, {
+      config: CONFIG,
+      policy: POLICY,
+      now: () => NOW,
+      fetchImpl: fakeQuoteFetch(),
+      store: mem.store,
+    });
+    expect(settledResult.action).toBe("recovered");
+    expect(settledResult.reason).toBe("recovered_fee");
+    expect(settledResult.swapHash).toBe("hash-1");
+    expect(settledResult.feeHash).toBe("hash-2");
+    expect(settled.calls.send).toBe(0);
+    expect(mem.get(`smart_account:pending_fee:${POLICY}`)).toBe("");
+  });
+
+  it("retries an unclaimed fee after a failed recovery claim", async () => {
+    const mem = fakeStore();
+    const pendingFee = {
+      token: TESTNET_USDC_SAC,
+      recipient: FEE_RECIPIENT,
+      maxAmount: 247_500n,
+    };
+    const failed = fakeServer({ pendingFee }, { sendStatus: "ERROR" });
+    const failedResult = await runSmartAccountTick(failed.chain, {
+      config: CONFIG,
+      policy: POLICY,
+      now: () => NOW,
+      fetchImpl: fakeQuoteFetch(),
+      store: mem.store,
+    });
+    expect(failedResult.action).toBe("fee_failed");
+    expect(failed.calls.send).toBe(1);
+    expect(mem.get(`smart_account:pending_fee:${POLICY}`)).toBeNull();
+
+    const retry = fakeServer({ pendingFee });
+    const retryResult = await runSmartAccountTick(retry.chain, {
+      config: CONFIG,
+      policy: POLICY,
+      now: () => NOW,
+      fetchImpl: fakeQuoteFetch(),
+      store: mem.store,
+    });
+    expect(retryResult.action).toBe("recovered");
+    expect(retryResult.reason).toBe("recovered_fee");
+    expect(retry.calls.send).toBe(1);
+  });
+
+  it("records a failed pending fee transaction and retries the unclaimed fee on a later tick", async () => {
+    const feeKey = `smart_account:pending_fee:${POLICY}`;
+    const pendingFee = {
+      token: TESTNET_USDC_SAC,
+      recipient: FEE_RECIPIENT,
+      maxAmount: 247_500n,
+    };
+    const mem = fakeStore({
+      [feeKey]: JSON.stringify({ hash: "pending-fee", submittedAt: NOW - 10, swapHash: "swap-1" }),
+    });
+    const failed = fakeServer({ pendingFee }, { txStatuses: { "pending-fee": "FAILED" } });
+    const failedResult = await runSmartAccountTick(failed.chain, {
+      config: CONFIG,
+      policy: POLICY,
+      now: () => NOW,
+      fetchImpl: fakeQuoteFetch(),
+      store: mem.store,
+    });
+    expect(failedResult).toMatchObject({
+      action: "fee_failed",
+      reason: "recovered_fee_failed",
+      swapHash: "swap-1",
+      feeHash: "pending-fee",
+    });
+    expect(failed.calls.send).toBe(0);
+    expect(mem.get(feeKey)).toBe("");
+
+    const retry = fakeServer({ pendingFee });
+    const retryResult = await runSmartAccountTick(retry.chain, {
+      config: CONFIG,
+      policy: POLICY,
+      now: () => NOW,
+      fetchImpl: fakeQuoteFetch(),
+      store: mem.store,
+    });
+    expect(retryResult.action).toBe("recovered");
+    expect(retryResult.reason).toBe("recovered_fee");
+    expect(retryResult.feeAmount).toBe("247500");
+    expect(retry.calls.send).toBe(1);
+  });
+
+  it("clears timed-out pending swap and fee states without sending", async () => {
+    const swapKey = `smart_account:pending_swap:${POLICY}`;
+    const swapStore = fakeStore({
+      [swapKey]: JSON.stringify({ hash: "old-swap", submittedAt: NOW - 301 }),
+    });
+    const swapFake = fakeServer({}, { txStatuses: { "old-swap": "NOT_FOUND" } });
+    const swapResult = await runSmartAccountTick(swapFake.chain, {
+      config: CONFIG,
+      policy: POLICY,
+      now: () => NOW,
+      fetchImpl: fakeQuoteFetch(),
+      store: swapStore.store,
+    });
+    expect(swapResult).toMatchObject({
+      action: "waiting",
+      reason: "pending_swap_timeout",
+      swapHash: "old-swap",
+    });
+    expect(swapFake.calls.send).toBe(0);
+    expect(swapStore.get(swapKey)).toBe("");
+
+    const feeKey = `smart_account:pending_fee:${POLICY}`;
+    const feeStore = fakeStore({
+      [feeKey]: JSON.stringify({ hash: "old-fee", submittedAt: NOW - 301, swapHash: "swap-x" }),
+    });
+    const feeFake = fakeServer({}, { txStatuses: { "old-fee": "NOT_FOUND" } });
+    const feeResult = await runSmartAccountTick(feeFake.chain, {
+      config: CONFIG,
+      policy: POLICY,
+      now: () => NOW,
+      fetchImpl: fakeQuoteFetch(),
+      store: feeStore.store,
+    });
+    expect(feeResult).toMatchObject({
+      action: "waiting",
+      reason: "pending_fee_timeout",
+      swapHash: "swap-x",
+      feeHash: "old-fee",
+    });
+    expect(feeFake.calls.send).toBe(0);
+    expect(feeStore.get(feeKey)).toBe("");
+  });
+
+  it("fails closed on corrupt pending state instead of sending a duplicate", async () => {
+    for (const key of [
+      `smart_account:pending_swap:${POLICY}`,
+      `smart_account:pending_fee:${POLICY}`,
+    ]) {
+      const mem = fakeStore({ [key]: "{bad" });
+      const fake = fakeServer();
+      const result = await runSmartAccountTick(fake.chain, {
+        config: CONFIG,
+        policy: POLICY,
+        now: () => NOW,
+        fetchImpl: fakeQuoteFetch(),
+        store: mem.store,
+      });
+      expect(result.action).toBe("waiting");
+      expect(result.reason).toBe("rpc_error");
+      expect(fake.calls.send).toBe(0);
+      expect(mem.get(key)).toBe("{bad");
+    }
+  });
+
+  it("reports a pending state save failure in the tick row", async () => {
+    const mem = fakeStore();
+    const store = {
+      ...mem.store,
+      setKv: async () => {
+        throw new Error("kv write failed");
+      },
+    };
+    const fake = fakeServer({}, { pollStatus: "PENDING" });
+    const result = await runSmartAccountTick(fake.chain, {
+      config: CONFIG,
+      policy: POLICY,
+      now: () => NOW,
+      fetchImpl: fakeQuoteFetch(),
+      store,
+    });
+    expect(result.action).toBe("swap_pending");
+    expect(result.reason).toBe("pending_state_save_failed");
+    expect(result.swapHash).toBe("hash-1");
+    expect(fake.calls.send).toBe(1);
+    expect(mem.ticks).toHaveLength(1);
+    expect(mem.ticks[0]).toMatchObject({
+      action: "swap_pending",
+      reason: "pending_state_save_failed",
+      swapHash: "hash-1",
+    });
+  });
+
+  it("records swap and fee hashes, waiting reasons, and failures in the store", async () => {
+    const doneStore = fakeStore();
+    const done = fakeServer();
+    await runSmartAccountTick(done.chain, {
+      config: CONFIG,
+      policy: POLICY,
+      now: () => NOW,
+      fetchImpl: fakeQuoteFetch(),
+      store: doneStore.store,
+    });
+    expect(doneStore.ticks).toHaveLength(1);
+    expect(doneStore.ticks[0]).toMatchObject({
+      policy: POLICY,
+      smartAccount: SMART_ACCOUNT,
+      at: NOW,
+      action: "done",
+      reason: null,
+      swapHash: "hash-1",
+      feeHash: "hash-2",
+      minOut: "99000000",
+      feeAmount: "247500",
+    });
+
+    const waitingStore = fakeStore();
+    const waiting = fakeServer({ oracleTimestamp: NOW - 301 });
+    await runSmartAccountTick(waiting.chain, {
+      config: CONFIG,
+      policy: POLICY,
+      now: () => NOW,
+      fetchImpl: fakeQuoteFetch(),
+      store: waitingStore.store,
+    });
+    expect(waitingStore.ticks[0]).toMatchObject({
+      action: "waiting",
+      reason: "stale_oracle",
+      swapHash: null,
+      feeHash: null,
+    });
+
+    const failedStore = fakeStore();
+    const failed = fakeServer({}, { sendStatus: "ERROR" });
+    await runSmartAccountTick(failed.chain, {
+      config: CONFIG,
+      policy: POLICY,
+      now: () => NOW,
+      fetchImpl: fakeQuoteFetch(),
+      store: failedStore.store,
+    });
+    expect(failedStore.ticks[0]).toMatchObject({
+      action: "swap_failed",
+      swapHash: "hash-1",
+      minOut: "99000000",
+      feeAmount: "247500",
+    });
+    expect(failedStore.ticks[0]?.reason).toBeTruthy();
+  });
+
+  it("does not write the same waiting reason on every tick", async () => {
+    const mem = fakeStore();
+    const stale = fakeServer({ oracleTimestamp: NOW - 301 });
+    const run = (now: number, fake = stale) =>
+      runSmartAccountTick(fake.chain, {
+        config: CONFIG,
+        policy: POLICY,
+        now: () => now,
+        fetchImpl: fakeQuoteFetch(),
+        store: mem.store,
+      });
+
+    await run(NOW);
+    expect(mem.ticks).toHaveLength(1);
+    await run(NOW + 30);
+    expect(mem.ticks).toHaveLength(1);
+    await run(NOW + 60);
+    expect(mem.ticks).toHaveLength(2);
+    expect(mem.ticks.map((row) => [row.reason, row.at])).toEqual([
+      ["stale_oracle", NOW],
+      ["stale_oracle", NOW + 60],
+    ]);
+
+    const paused = fakeServer({ paused: true });
+    await run(NOW + 70, paused);
+    expect(mem.ticks).toHaveLength(3);
+    expect(mem.ticks[2]).toMatchObject({
+      action: "waiting",
+      reason: "paused",
+      at: NOW + 70,
+    });
+  });
+
   it("runs from the tick loop only when the smart-account option is provided", async () => {
-    const db = { getVaults: async () => [], getActiveOrders: async () => [] } as unknown as Db;
+    const kv = new Map<string, string>();
+    const db = {
+      getVaults: async () => [],
+      getActiveOrders: async () => [],
+      getKv: async (key: string) => kv.get(key) ?? null,
+      setKv: async (key: string, value: string) => {
+        kv.set(key, value);
+      },
+      insertSmartAccountTick: async () => {},
+      getSmartAccountTicks: async () => [],
+    } as unknown as Db;
 
     const enabled = fakeServer();
     const summary = await tick(db, enabled.chain, {

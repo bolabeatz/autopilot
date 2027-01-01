@@ -345,6 +345,7 @@ export async function tick(db: Db, chain: ChainCtx, opts: TickOptions = {}): Pro
     const smartLog = opts.smartAccount.log ?? ((line: string) => log(`smart-account: ${line}`));
     summary.smartAccount = await runSmartAccountTick(chain, {
       ...opts.smartAccount,
+      store: opts.smartAccount.store ?? db,
       now: opts.smartAccount.now ?? opts.now,
       log: smartLog,
     });
