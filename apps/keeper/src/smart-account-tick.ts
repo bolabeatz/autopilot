@@ -24,7 +24,7 @@ import type {
   SmartAccountTickAction,
   SmartAccountTickRow,
 } from "./db.js";
-import { shouldRecordWaiting } from "./decide.js";
+import { WAITING_BACKOFF_SECS } from "./decide.js";
 import type { SmartAccountEnv } from "./smart-account-env.js";
 import {
   submitSmartAccountFeeTransfer,
@@ -639,24 +639,33 @@ async function executeSmartAccountTick(
   };
 }
 
+const BACKOFF_ACTIONS: ReadonlySet<SmartAccountTickAction> = new Set([
+  "waiting",
+  "swap_pending",
+  "fee_pending",
+]);
+
+function shouldSkipDuplicateTickRow(
+  last: SmartAccountTickRow | undefined,
+  summary: SmartAccountTickSummary,
+  at: number,
+): boolean {
+  if (!last || summary.reason === undefined) return false;
+  if (last.action !== summary.action || last.reason !== summary.reason) return false;
+  if (summary.swapHash !== undefined && last.swap_hash !== summary.swapHash) return false;
+  if (summary.feeHash !== undefined && last.fee_hash !== summary.feeHash) return false;
+  return at - last.at < WAITING_BACKOFF_SECS;
+}
+
 async function recordSmartAccountTick(
   store: SmartAccountTickStore,
   options: SmartAccountTickOptions,
   summary: SmartAccountTickSummary,
 ): Promise<void> {
   const at = options.now ? options.now() : Math.floor(Date.now() / 1000);
-  if (summary.action === "waiting" && summary.reason !== undefined) {
+  if (BACKOFF_ACTIONS.has(summary.action)) {
     const last = (await store.getSmartAccountTicks(options.policy, 1))[0];
-    if (
-      last &&
-      !shouldRecordWaiting(
-        { at: last.at, result: last.action, reason: last.reason },
-        summary.reason,
-        at,
-      )
-    ) {
-      return;
-    }
+    if (shouldSkipDuplicateTickRow(last, summary, at)) return;
   }
   await store.insertSmartAccountTick({
     policy: options.policy,

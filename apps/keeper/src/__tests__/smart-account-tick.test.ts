@@ -943,6 +943,102 @@ describe("smart-account tick pass", () => {
     });
   });
 
+  it("backs off repeated swap_pending rows for the same hash but records a new hash", async () => {
+    const mem = fakeStore();
+    const swapKey = `smart_account:pending_swap:${POLICY}`;
+    const run = (now: number, fake: ReturnType<typeof fakeServer>) =>
+      runSmartAccountTick(fake.chain, {
+        config: CONFIG,
+        policy: POLICY,
+        now: () => now,
+        fetchImpl: fakeQuoteFetch(),
+        store: mem.store,
+      });
+
+    const first = fakeServer(
+      {},
+      { pollStatus: (send) => (send === 1 ? "PENDING" : "SUCCESS") },
+    );
+    const firstResult = await run(NOW, first);
+    expect(firstResult.action).toBe("swap_pending");
+    expect(firstResult.swapHash).toBe("hash-1");
+    expect(mem.ticks).toHaveLength(1);
+
+    const same = fakeServer({}, { txStatuses: { "hash-1": "NOT_FOUND" } });
+    const repeated = await run(NOW + 30, same);
+    expect(repeated.action).toBe("swap_pending");
+    expect(repeated.swapHash).toBe("hash-1");
+    expect(same.calls.send).toBe(0);
+    expect(mem.ticks).toHaveLength(1);
+
+    await mem.store.setKv(
+      swapKey,
+      JSON.stringify({
+        hash: "hash-3",
+        submittedAt: NOW + 40,
+        minOut: "99000000",
+        feeAmount: "247500",
+      }),
+    );
+    const changed = await run(
+      NOW + 40,
+      fakeServer({}, { txStatuses: { "hash-3": "NOT_FOUND" } }),
+    );
+    expect(changed.action).toBe("swap_pending");
+    expect(changed.swapHash).toBe("hash-3");
+    expect(mem.ticks).toHaveLength(2);
+
+    const repeatedChanged = await run(
+      NOW + 70,
+      fakeServer({}, { txStatuses: { "hash-3": "NOT_FOUND" } }),
+    );
+    expect(repeatedChanged.swapHash).toBe("hash-3");
+    expect(mem.ticks).toHaveLength(2);
+
+    await run(NOW + 100, fakeServer({}, { txStatuses: { "hash-3": "NOT_FOUND" } }));
+    expect(mem.ticks).toHaveLength(3);
+    expect(mem.ticks.map((row) => [row.action, row.reason, row.at, row.swapHash])).toEqual([
+      ["swap_pending", "pending_swap", NOW, "hash-1"],
+      ["swap_pending", "pending_swap", NOW + 40, "hash-3"],
+      ["swap_pending", "pending_swap", NOW + 100, "hash-3"],
+    ]);
+  });
+
+  it("backs off repeated fee_pending rows for the same hash", async () => {
+    const mem = fakeStore();
+    const run = (now: number, fake: ReturnType<typeof fakeServer>) =>
+      runSmartAccountTick(fake.chain, {
+        config: CONFIG,
+        policy: POLICY,
+        now: () => now,
+        fetchImpl: fakeQuoteFetch(),
+        store: mem.store,
+      });
+
+    const first = fakeServer(
+      {},
+      { pollStatus: (send) => (send === 1 ? "SUCCESS" : "PENDING") },
+    );
+    const firstResult = await run(NOW, first);
+    expect(firstResult.action).toBe("fee_pending");
+    expect(firstResult.feeHash).toBe("hash-2");
+    expect(mem.ticks).toHaveLength(1);
+
+    const waiting = fakeServer({}, { txStatuses: { "hash-2": "NOT_FOUND" } });
+    const repeated = await run(NOW + 30, waiting);
+    expect(repeated.action).toBe("fee_pending");
+    expect(repeated.feeHash).toBe("hash-2");
+    expect(waiting.calls.send).toBe(0);
+    expect(mem.ticks).toHaveLength(1);
+
+    await run(NOW + 60, waiting);
+    expect(mem.ticks).toHaveLength(2);
+    expect(mem.ticks.map((row) => [row.action, row.reason, row.at, row.feeHash])).toEqual([
+      ["fee_pending", "pending_fee", NOW, "hash-2"],
+      ["fee_pending", "pending_fee", NOW + 60, "hash-2"],
+    ]);
+  });
+
   it("runs from the tick loop only when the smart-account option is provided", async () => {
     const kv = new Map<string, string>();
     const db = {

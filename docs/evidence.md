@@ -826,3 +826,10 @@ Notes (2027-01-01):
 - **Test.** Extended `apps/keeper/src/__tests__/postgres.test.ts` with a focused check that runs the real `scripts/smart-account-ticks.ts` CLI against the temporary Postgres 17.12 database. It checks the backend line shows `postgres`, the policy row count, newest-first order, waiting reason, swap and fee hashes, and amounts. `npm run test:postgres` now runs 2 tests (shared store plus CLI view).
 - **Checks.** `npm run typecheck` and `git diff --check` passed; `npm run test:postgres` passed 2 tests and stopped and removed the temporary Postgres. No store or contract code changed.
 - **Limits.** Testnet only; no deployment, no live testnet run, no audit.
+
+## 2027-01-01: Backoff for repeated smart-account pending rows (no deploy)
+
+Notes (2027-01-01):
+- **Backoff.** `recordSmartAccountTick` now skips a repeated `swap_pending` or `fee_pending` row when the latest row for the policy has the same action, reason and transaction hash, and is less than 60 s old. A new pending hash is saved at once; after 60 s the same pending row is saved again. Waiting-row backoff is unchanged.
+- **Tests.** Added 2 focused tick tests in `apps/keeper/src/__tests__/smart-account-tick.test.ts`: repeated `swap_pending` rows for the same hash back off, a new hash is saved at once, and the same hash is saved again after 60 s; repeated `fee_pending` rows for the same hash back off and are saved again after 60 s. Tick tests: 19 passed. Full `npx vitest run`: 159 passed with 2 Postgres tests skipped (161 total); `npm run typecheck` and `git diff --check` passed. No store or contract code changed.
+- **Still unwired.** Testnet only; no deployment, no live testnet run, no audit.
