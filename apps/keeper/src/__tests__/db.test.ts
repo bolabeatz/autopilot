@@ -182,6 +182,63 @@ describe("keeper store", () => {
     ).toBe(false);
   });
 
+  it("stores and lists smart-account tick results by policy", async () => {
+    const db = await openSqlite();
+    await db.insertSmartAccountTick({
+      policy: "CPOLICY",
+      smartAccount: "CACCOUNT",
+      at: 1000,
+      action: "waiting",
+      reason: "stale_oracle",
+    });
+    await db.insertSmartAccountTick({
+      policy: "CPOLICY",
+      smartAccount: "CACCOUNT",
+      at: 1010,
+      action: "done",
+      swapHash: "SWAP1",
+      feeHash: "FEE1",
+      minOut: "99000000",
+      feeAmount: "247500",
+    });
+    await db.insertSmartAccountTick({
+      policy: "CPOLICY",
+      smartAccount: "CACCOUNT",
+      at: 1020,
+      action: "swap_failed",
+      reason: "SlippageTooHigh",
+      swapHash: "SWAP2",
+    });
+    await db.insertSmartAccountTick({
+      policy: "COTHER",
+      smartAccount: "COTHER",
+      at: 1030,
+      action: "fee_pending",
+      feeHash: "FEE2",
+    });
+
+    const latest = await db.getSmartAccountTicks("CPOLICY", 2);
+    expect(latest.map((row) => row.action)).toEqual(["swap_failed", "done"]);
+    expect(latest[1]).toMatchObject({
+      policy: "CPOLICY",
+      smart_account: "CACCOUNT",
+      at: 1010,
+      reason: null,
+      swap_hash: "SWAP1",
+      fee_hash: "FEE1",
+      min_out: "99000000",
+      fee_amount: "247500",
+    });
+
+    const all = await db.getSmartAccountTicks("CPOLICY");
+    expect(all.map((row) => [row.action, row.reason])).toEqual([
+      ["swap_failed", "SlippageTooHigh"],
+      ["done", null],
+      ["waiting", "stale_oracle"],
+    ]);
+    expect((await db.getSmartAccountTicks("COTHER"))[0]?.fee_hash).toBe("FEE2");
+  });
+
   it("dedupes successful attempts by vault and tx hash, but keeps waiting and failed rows", async () => {
     const db = await openSqlite();
     const vault = await db.upsertVault({ contractId: "CVAULT", owner: "GOWNER", now: 1000 });

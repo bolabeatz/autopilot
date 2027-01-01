@@ -41,12 +41,16 @@ maybe("postgres store", () => {
   beforeAll(async () => {
     dir = mkdtempSync(join(tmpdir(), "autopilot-pg-test-"));
     admin = new Pool({ connectionString: TEST_DATABASE_URL });
-    await admin.query("DROP TABLE IF EXISTS attempts, orders, vaults, kv CASCADE");
+    await admin.query(
+      "DROP TABLE IF EXISTS smart_account_ticks, attempts, orders, vaults, kv CASCADE",
+    );
   });
 
   afterAll(async () => {
     for (const store of opened.splice(0)) await store.close().catch(() => {});
-    await admin.query("DROP TABLE IF EXISTS attempts, orders, vaults, kv CASCADE").catch(() => {});
+    await admin
+      .query("DROP TABLE IF EXISTS smart_account_ticks, attempts, orders, vaults, kv CASCADE")
+      .catch(() => {});
     await admin.end().catch(() => {});
     rmSync(dir, { recursive: true, force: true });
   });
@@ -106,6 +110,18 @@ maybe("postgres store", () => {
 
     await web.setKv("shared-key", "from-web");
     expect(await keeper.getKv("shared-key")).toBe("from-web");
+
+    await keeper.insertSmartAccountTick({
+      policy: "CPOLICY",
+      smartAccount: "CACCOUNT",
+      at: 1000,
+      action: "done",
+      swapHash: "SWAP1",
+      feeHash: "FEE1",
+      minOut: "99000000",
+      feeAmount: "247500",
+    });
+    expect((await web.getSmartAccountTicks("CPOLICY"))[0]?.swap_hash).toBe("SWAP1");
 
     await web.close();
     await keeper.close();

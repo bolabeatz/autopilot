@@ -37,6 +37,40 @@ export interface AttemptRow {
   oracle_price: string | null;
 }
 
+export type SmartAccountTickAction =
+  | "disabled"
+  | "waiting"
+  | "swap_pending"
+  | "swap_failed"
+  | "fee_pending"
+  | "fee_failed"
+  | "recovered"
+  | "done";
+
+export interface InsertSmartAccountTickInput {
+  policy: string;
+  smartAccount: string;
+  at: number;
+  action: SmartAccountTickAction;
+  reason?: string | null;
+  swapHash?: string | null;
+  feeHash?: string | null;
+  minOut?: string | null;
+  feeAmount?: string | null;
+}
+
+export interface SmartAccountTickRow {
+  policy: string;
+  smart_account: string;
+  at: number;
+  action: SmartAccountTickAction;
+  reason: string | null;
+  swap_hash: string | null;
+  fee_hash: string | null;
+  min_out: string | null;
+  fee_amount: string | null;
+}
+
 export interface UpsertVaultInput {
   contractId: string;
   owner: string;
@@ -77,6 +111,8 @@ export interface Store {
   getVaultByOwner(owner: string): Promise<VaultRow | null>;
   getOrdersByVault(vaultDbId: number): Promise<Order[]>;
   getAttemptsByVault(vaultDbId: number, limit?: number): Promise<AttemptRow[]>;
+  insertSmartAccountTick(input: InsertSmartAccountTickInput): Promise<void>;
+  getSmartAccountTicks(policy: string, limit?: number): Promise<SmartAccountTickRow[]>;
   getKv(key: string): Promise<string | null>;
   close(): Promise<void>;
 }
@@ -138,12 +174,27 @@ CREATE TABLE IF NOT EXISTS kv (
   key TEXT PRIMARY KEY,
   value TEXT NOT NULL
 );
+
+CREATE TABLE IF NOT EXISTS smart_account_ticks (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  policy TEXT NOT NULL,
+  smart_account TEXT NOT NULL,
+  at INTEGER NOT NULL,
+  action TEXT NOT NULL CHECK (action IN ('disabled','waiting','swap_pending','swap_failed','fee_pending','fee_failed','recovered','done')),
+  reason TEXT,
+  swap_hash TEXT,
+  fee_hash TEXT,
+  min_out TEXT,
+  fee_amount TEXT
+);
 `;
 
 const SQLITE_INDEXES = `
 CREATE INDEX IF NOT EXISTS idx_attempts_order ON attempts(vault_id, onchain_id, at DESC);
 CREATE UNIQUE INDEX IF NOT EXISTS idx_attempts_ok_tx
   ON attempts(vault_id, tx_hash) WHERE result = 'ok';
+CREATE INDEX IF NOT EXISTS idx_smart_account_ticks_policy_at
+  ON smart_account_ticks(policy, at DESC, id DESC);
 `;
 
 /** Keep one ok row per (vault_id, tx_hash) before adding the partial unique index. */
@@ -213,6 +264,22 @@ CREATE TABLE IF NOT EXISTS kv (
   key TEXT PRIMARY KEY,
   value TEXT NOT NULL
 );
+
+CREATE TABLE IF NOT EXISTS smart_account_ticks (
+  id BIGSERIAL PRIMARY KEY,
+  policy TEXT NOT NULL,
+  smart_account TEXT NOT NULL,
+  at BIGINT NOT NULL,
+  action TEXT NOT NULL CHECK (action IN ('disabled','waiting','swap_pending','swap_failed','fee_pending','fee_failed','recovered','done')),
+  reason TEXT,
+  swap_hash TEXT,
+  fee_hash TEXT,
+  min_out TEXT,
+  fee_amount TEXT
+);
+
+CREATE INDEX IF NOT EXISTS idx_smart_account_ticks_policy_at
+  ON smart_account_ticks(policy, at DESC, id DESC);
 `;
 
 function numberValue(value: unknown): number {
@@ -264,6 +331,32 @@ interface RawAttemptRow {
   amount_out: string | null;
   min_out: string | null;
   oracle_price: string | null;
+}
+
+interface RawSmartAccountTickRow {
+  policy: string;
+  smart_account: string;
+  at: number | string;
+  action: string;
+  reason: string | null;
+  swap_hash: string | null;
+  fee_hash: string | null;
+  min_out: string | null;
+  fee_amount: string | null;
+}
+
+function toSmartAccountTickRow(row: RawSmartAccountTickRow): SmartAccountTickRow {
+  return {
+    policy: row.policy,
+    smart_account: row.smart_account,
+    at: numberValue(row.at),
+    action: row.action as SmartAccountTickAction,
+    reason: row.reason,
+    swap_hash: row.swap_hash,
+    fee_hash: row.fee_hash,
+    min_out: row.min_out,
+    fee_amount: row.fee_amount,
+  };
 }
 
 function toVaultRow(row: RawVaultRow): VaultRow {
@@ -477,6 +570,35 @@ function createSqliteStore(db: Database.Database): Store {
         .prepare("SELECT * FROM attempts WHERE vault_id = ? ORDER BY at DESC, id DESC LIMIT ?")
         .all(vaultDbId, limit) as RawAttemptRow[];
       return rows.map(toAttemptRow);
+    },
+
+    async insertSmartAccountTick(input) {
+      db.prepare(
+        `INSERT INTO smart_account_ticks (
+           policy, smart_account, at, action, reason, swap_hash, fee_hash, min_out, fee_amount
+         ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      ).run(
+        input.policy,
+        input.smartAccount,
+        input.at,
+        input.action,
+        input.reason ?? null,
+        input.swapHash ?? null,
+        input.feeHash ?? null,
+        input.minOut ?? null,
+        input.feeAmount ?? null,
+      );
+    },
+
+    async getSmartAccountTicks(policy, limit = 20) {
+      const rows = db
+        .prepare(
+          `SELECT policy, smart_account, at, action, reason, swap_hash, fee_hash, min_out, fee_amount
+           FROM smart_account_ticks WHERE policy = ?
+           ORDER BY at DESC, id DESC LIMIT ?`,
+        )
+        .all(policy, limit) as RawSmartAccountTickRow[];
+      return rows.map(toSmartAccountTickRow);
     },
 
     async getKv(key) {
@@ -728,6 +850,35 @@ async function postgresStore(databaseUrl: string): Promise<Store> {
         [vaultDbId, limit],
       );
       return result.rows.map(toAttemptRow);
+    },
+
+    async insertSmartAccountTick(input) {
+      await pool.query(
+        `INSERT INTO smart_account_ticks (
+           policy, smart_account, at, action, reason, swap_hash, fee_hash, min_out, fee_amount
+         ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)`,
+        [
+          input.policy,
+          input.smartAccount,
+          input.at,
+          input.action,
+          input.reason ?? null,
+          input.swapHash ?? null,
+          input.feeHash ?? null,
+          input.minOut ?? null,
+          input.feeAmount ?? null,
+        ],
+      );
+    },
+
+    async getSmartAccountTicks(policy, limit = 20) {
+      const result = await pool.query<RawSmartAccountTickRow>(
+        `SELECT policy, smart_account, at, action, reason, swap_hash, fee_hash, min_out, fee_amount
+         FROM smart_account_ticks WHERE policy = $1
+         ORDER BY at DESC, id DESC LIMIT $2`,
+        [policy, limit],
+      );
+      return result.rows.map(toSmartAccountTickRow);
     },
 
     async getKv(key) {
