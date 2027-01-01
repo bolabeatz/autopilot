@@ -473,6 +473,9 @@ ALERT_WEBHOOK_URL=https://... DATA_DIR=./data-my-keeper npm run monitor`}
             <Link href="/" className="text-info underline underline-offset-2">
               Home
             </Link>
+            <Link href="/operator/smart-account" className="text-info underline underline-offset-2">
+              Smart-account ticks
+            </Link>
             <ProgressLink href="/app" className="text-info underline underline-offset-2">
               Open the app
             </ProgressLink>
