@@ -529,7 +529,12 @@ describe("smart-account tick pass", () => {
   it("waits on a still-pending swap and clears a failed one without sending", async () => {
     const swapKey = `smart_account:pending_swap:${POLICY}`;
     const waitingStore = fakeStore({
-      [swapKey]: JSON.stringify({ hash: "pending-swap", submittedAt: NOW - 10 }),
+      [swapKey]: JSON.stringify({
+        hash: "pending-swap",
+        submittedAt: NOW - 10,
+        minOut: "99000000",
+        feeAmount: "247500",
+      }),
     });
     const waiting = fakeServer({}, { txStatuses: { "pending-swap": "NOT_FOUND" } });
     const waitingResult = await runSmartAccountTick(waiting.chain, {
@@ -542,12 +547,19 @@ describe("smart-account tick pass", () => {
     expect(waitingResult.action).toBe("swap_pending");
     expect(waitingResult.reason).toBe("pending_swap");
     expect(waitingResult.swapHash).toBe("pending-swap");
+    expect(waitingResult.minOut).toBe("99000000");
+    expect(waitingResult.feeAmount).toBe("247500");
     expect(waiting.calls.send).toBe(0);
     expect(waiting.calls.prepare).toBe(0);
     expect(waitingStore.get(swapKey)).toContain("pending-swap");
 
     const failedStore = fakeStore({
-      [swapKey]: JSON.stringify({ hash: "failed-swap", submittedAt: NOW - 10 }),
+      [swapKey]: JSON.stringify({
+        hash: "failed-swap",
+        submittedAt: NOW - 10,
+        minOut: "99000000",
+        feeAmount: "247500",
+      }),
     });
     const failed = fakeServer({}, { txStatuses: { "failed-swap": "FAILED" } });
     const failedResult = await runSmartAccountTick(failed.chain, {
@@ -560,6 +572,8 @@ describe("smart-account tick pass", () => {
     expect(failedResult.action).toBe("swap_failed");
     expect(failedResult.reason).toBe("recovered_swap_failed");
     expect(failedResult.swapHash).toBe("failed-swap");
+    expect(failedResult.minOut).toBe("99000000");
+    expect(failedResult.feeAmount).toBe("247500");
     expect(failed.calls.send).toBe(0);
     expect(failedStore.get(swapKey)).toBe("");
   });
@@ -611,6 +625,7 @@ describe("smart-account tick pass", () => {
     expect(first.calls.send).toBe(2);
     expect(mem.get(`smart_account:pending_fee:${POLICY}`)).toContain("hash-2");
     expect(mem.get(`smart_account:pending_fee:${POLICY}`)).toContain("hash-1");
+    expect(mem.get(`smart_account:pending_fee:${POLICY}`)).toContain('"feeAmount":"247500"');
 
     const pendingFee = {
       token: TESTNET_USDC_SAC,
@@ -628,6 +643,8 @@ describe("smart-account tick pass", () => {
     expect(waitingResult.action).toBe("fee_pending");
     expect(waitingResult.swapHash).toBe("hash-1");
     expect(waitingResult.feeHash).toBe("hash-2");
+    expect(waitingResult.minOut).toBe("99000000");
+    expect(waitingResult.feeAmount).toBe("247500");
     expect(waiting.calls.send).toBe(0);
 
     const settled = fakeServer({ pendingFee }, { txStatuses: { "hash-2": "SUCCESS" } });
@@ -642,6 +659,8 @@ describe("smart-account tick pass", () => {
     expect(settledResult.reason).toBe("recovered_fee");
     expect(settledResult.swapHash).toBe("hash-1");
     expect(settledResult.feeHash).toBe("hash-2");
+    expect(settledResult.minOut).toBe("99000000");
+    expect(settledResult.feeAmount).toBe("247500");
     expect(settled.calls.send).toBe(0);
     expect(mem.get(`smart_account:pending_fee:${POLICY}`)).toBe("");
   });
@@ -686,7 +705,13 @@ describe("smart-account tick pass", () => {
       maxAmount: 247_500n,
     };
     const mem = fakeStore({
-      [feeKey]: JSON.stringify({ hash: "pending-fee", submittedAt: NOW - 10, swapHash: "swap-1" }),
+      [feeKey]: JSON.stringify({
+        hash: "pending-fee",
+        submittedAt: NOW - 10,
+        swapHash: "swap-1",
+        minOut: "99000000",
+        feeAmount: "247500",
+      }),
     });
     const failed = fakeServer({ pendingFee }, { txStatuses: { "pending-fee": "FAILED" } });
     const failedResult = await runSmartAccountTick(failed.chain, {
@@ -701,6 +726,8 @@ describe("smart-account tick pass", () => {
       reason: "recovered_fee_failed",
       swapHash: "swap-1",
       feeHash: "pending-fee",
+      minOut: "99000000",
+      feeAmount: "247500",
     });
     expect(failed.calls.send).toBe(0);
     expect(mem.get(feeKey)).toBe("");
@@ -722,7 +749,12 @@ describe("smart-account tick pass", () => {
   it("clears timed-out pending swap and fee states without sending", async () => {
     const swapKey = `smart_account:pending_swap:${POLICY}`;
     const swapStore = fakeStore({
-      [swapKey]: JSON.stringify({ hash: "old-swap", submittedAt: NOW - 301 }),
+      [swapKey]: JSON.stringify({
+        hash: "old-swap",
+        submittedAt: NOW - 301,
+        minOut: "99000000",
+        feeAmount: "247500",
+      }),
     });
     const swapFake = fakeServer({}, { txStatuses: { "old-swap": "NOT_FOUND" } });
     const swapResult = await runSmartAccountTick(swapFake.chain, {
@@ -736,13 +768,21 @@ describe("smart-account tick pass", () => {
       action: "waiting",
       reason: "pending_swap_timeout",
       swapHash: "old-swap",
+      minOut: "99000000",
+      feeAmount: "247500",
     });
     expect(swapFake.calls.send).toBe(0);
     expect(swapStore.get(swapKey)).toBe("");
 
     const feeKey = `smart_account:pending_fee:${POLICY}`;
     const feeStore = fakeStore({
-      [feeKey]: JSON.stringify({ hash: "old-fee", submittedAt: NOW - 301, swapHash: "swap-x" }),
+      [feeKey]: JSON.stringify({
+        hash: "old-fee",
+        submittedAt: NOW - 301,
+        swapHash: "swap-x",
+        minOut: "99000000",
+        feeAmount: "247500",
+      }),
     });
     const feeFake = fakeServer({}, { txStatuses: { "old-fee": "NOT_FOUND" } });
     const feeResult = await runSmartAccountTick(feeFake.chain, {
@@ -757,6 +797,8 @@ describe("smart-account tick pass", () => {
       reason: "pending_fee_timeout",
       swapHash: "swap-x",
       feeHash: "old-fee",
+      minOut: "99000000",
+      feeAmount: "247500",
     });
     expect(feeFake.calls.send).toBe(0);
     expect(feeStore.get(feeKey)).toBe("");

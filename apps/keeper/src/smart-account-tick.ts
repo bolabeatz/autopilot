@@ -81,6 +81,14 @@ interface PendingTxState {
   hash: string;
   submittedAt: number;
   swapHash?: string;
+  minOut?: string;
+  feeAmount?: string;
+}
+
+interface PendingTxDetails {
+  swapHash?: string;
+  minOut?: string;
+  feeAmount?: string;
 }
 
 function shortError(err: unknown, max = 160): string {
@@ -102,11 +110,14 @@ function decodePendingTx(raw: string | null): PendingTxState | null {
     ) {
       return null;
     }
-    if (record.swapHash !== undefined) {
-      if (typeof record.swapHash !== "string" || record.swapHash.length === 0) return null;
-      return { hash: record.hash, submittedAt: record.submittedAt, swapHash: record.swapHash };
+    const state: PendingTxState = { hash: record.hash, submittedAt: record.submittedAt };
+    for (const field of ["swapHash", "minOut", "feeAmount"] as const) {
+      const value = record[field];
+      if (value === undefined) continue;
+      if (typeof value !== "string" || value.length === 0) return null;
+      state[field] = value;
     }
-    return { hash: record.hash, submittedAt: record.submittedAt };
+    return state;
   } catch {
     return null;
   }
@@ -159,12 +170,15 @@ async function executeSmartAccountTick(
   const saveState = async (
     key: string,
     hash: string,
-    swapHash?: string,
+    details: PendingTxDetails = {},
   ): Promise<boolean> => {
     if (!store) return true;
     try {
       const value: Record<string, string | number> = { hash, submittedAt: now };
-      if (swapHash) value.swapHash = swapHash;
+      for (const field of ["swapHash", "minOut", "feeAmount"] as const) {
+        const detail = details[field];
+        if (detail) value[field] = detail;
+      }
       await store.setKv(key, JSON.stringify(value));
       return true;
     } catch (err) {
@@ -213,6 +227,8 @@ async function executeSmartAccountTick(
   }
 
   let recoveredSwapHash: string | undefined;
+  let recoveredSwapMinOut: string | undefined;
+  let recoveredSwapFeeAmount: string | undefined;
   if (pendingSwap) {
     let txState: "SUCCESS" | "FAILED" | "NOT_FOUND";
     try {
@@ -225,6 +241,8 @@ async function executeSmartAccountTick(
         return wait("rpc_error", "could not clear pending swap state");
       }
       recoveredSwapHash = pendingSwap.hash;
+      recoveredSwapMinOut = pendingSwap.minOut;
+      recoveredSwapFeeAmount = pendingSwap.feeAmount;
       log(`pending swap ${pendingSwap.hash} confirmed`);
     } else if (txState === "FAILED") {
       if (!(await clearState(swapKey))) {
@@ -234,6 +252,8 @@ async function executeSmartAccountTick(
         action: "swap_failed",
         reason: "recovered_swap_failed",
         swapHash: pendingSwap.hash,
+        minOut: pendingSwap.minOut,
+        feeAmount: pendingSwap.feeAmount,
       };
     } else if (now - pendingSwap.submittedAt > PENDING_TX_TIMEOUT_SECS) {
       if (!(await clearState(swapKey))) {
@@ -244,18 +264,24 @@ async function executeSmartAccountTick(
         action: "waiting",
         reason: "pending_swap_timeout",
         swapHash: pendingSwap.hash,
+        minOut: pendingSwap.minOut,
+        feeAmount: pendingSwap.feeAmount,
       };
     } else {
       return {
         action: "swap_pending",
         reason: "pending_swap",
         swapHash: pendingSwap.hash,
+        minOut: pendingSwap.minOut,
+        feeAmount: pendingSwap.feeAmount,
       };
     }
   }
 
   if (pendingFeeTx) {
     const feeSwapHash = pendingFeeTx.swapHash ?? recoveredSwapHash;
+    const feeMinOut = pendingFeeTx.minOut ?? recoveredSwapMinOut;
+    const feeAmount = pendingFeeTx.feeAmount ?? recoveredSwapFeeAmount;
     let txState: "SUCCESS" | "FAILED" | "NOT_FOUND";
     try {
       txState = await checkTx(chain, pendingFeeTx.hash);
@@ -272,6 +298,8 @@ async function executeSmartAccountTick(
         reason: "recovered_fee",
         swapHash: feeSwapHash,
         feeHash: pendingFeeTx.hash,
+        minOut: feeMinOut,
+        feeAmount,
       };
     } else if (txState === "FAILED") {
       if (!(await clearState(feeKey))) {
@@ -283,6 +311,8 @@ async function executeSmartAccountTick(
         reason: "recovered_fee_failed",
         swapHash: feeSwapHash,
         feeHash: pendingFeeTx.hash,
+        minOut: feeMinOut,
+        feeAmount,
       };
     } else if (now - pendingFeeTx.submittedAt > PENDING_TX_TIMEOUT_SECS) {
       if (!(await clearState(feeKey))) {
@@ -294,6 +324,8 @@ async function executeSmartAccountTick(
         reason: "pending_fee_timeout",
         swapHash: feeSwapHash,
         feeHash: pendingFeeTx.hash,
+        minOut: feeMinOut,
+        feeAmount,
       };
     } else {
       return {
@@ -301,6 +333,8 @@ async function executeSmartAccountTick(
         reason: "pending_fee",
         swapHash: feeSwapHash,
         feeHash: pendingFeeTx.hash,
+        minOut: feeMinOut,
+        feeAmount,
       };
     }
   }
@@ -350,6 +384,7 @@ async function executeSmartAccountTick(
         action: "fee_failed",
         reason: shortError(err),
         swapHash: recoveredSwapHash,
+        minOut: recoveredSwapMinOut,
         feeAmount: pendingFee.maxAmount.toString(),
       };
     }
@@ -359,17 +394,24 @@ async function executeSmartAccountTick(
         reason: feeResult.error ?? "fee transfer failed",
         swapHash: recoveredSwapHash,
         feeHash: feeResult.hash,
+        minOut: recoveredSwapMinOut,
         feeAmount: pendingFee.maxAmount.toString(),
       };
     }
     if (feeResult.status !== "SUCCESS") {
-      const saved = await saveState(feeKey, feeResult.hash, recoveredSwapHash);
+      const feeAmount = pendingFee.maxAmount.toString();
+      const saved = await saveState(feeKey, feeResult.hash, {
+        swapHash: recoveredSwapHash,
+        minOut: recoveredSwapMinOut,
+        feeAmount,
+      });
       return {
         action: "fee_pending",
         reason: saved ? "pending_fee" : "pending_state_save_failed",
         swapHash: recoveredSwapHash,
         feeHash: feeResult.hash,
-        feeAmount: pendingFee.maxAmount.toString(),
+        minOut: recoveredSwapMinOut,
+        feeAmount,
       };
     }
     log(`recovered unclaimed fee in ${feeResult.hash}${recoveredSwapHash ? ` for swap ${recoveredSwapHash}` : ""}`);
@@ -378,6 +420,7 @@ async function executeSmartAccountTick(
       reason: "recovered_fee",
       swapHash: recoveredSwapHash,
       feeHash: feeResult.hash,
+      minOut: recoveredSwapMinOut,
       feeAmount: pendingFee.maxAmount.toString(),
     };
   }
@@ -386,6 +429,8 @@ async function executeSmartAccountTick(
       action: "recovered",
       reason: "recovered_swap",
       swapHash: recoveredSwapHash,
+      minOut: recoveredSwapMinOut,
+      feeAmount: recoveredSwapFeeAmount,
     };
   }
 
@@ -515,7 +560,10 @@ async function executeSmartAccountTick(
     };
   }
   if (swapResult.status !== "SUCCESS") {
-    const saved = await saveState(swapKey, swapResult.hash);
+    const saved = await saveState(swapKey, swapResult.hash, {
+      minOut: minOut.toString(),
+      feeAmount: feeAmount.toString(),
+    });
     return {
       action: "swap_pending",
       reason: saved ? "pending_swap" : "pending_state_save_failed",
@@ -567,7 +615,11 @@ async function executeSmartAccountTick(
     };
   }
   if (feeResult.status !== "SUCCESS") {
-    const saved = await saveState(feeKey, feeResult.hash, swapResult.hash);
+    const saved = await saveState(feeKey, feeResult.hash, {
+      swapHash: swapResult.hash,
+      minOut: minOut.toString(),
+      feeAmount: feeAmount.toString(),
+    });
     return {
       action: "fee_pending",
       reason: saved ? "pending_fee" : "pending_state_save_failed",
