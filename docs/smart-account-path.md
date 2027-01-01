@@ -85,16 +85,31 @@ in tests, not deployed, not audited. No real funds.
   `SMART_ACCOUNT_TICK_ENABLED=1` flag and `SMART_ACCOUNT_POLICY` in the same env file.
   With the flag off (the default) the tick loop does not load this config and does not
   call any smart-account view or helper. With the flag on, each tick reads the policy
-  `get_config`, `get_rule` and `is_paused` views, checks that the env values match the
-  policy, then checks rule status, expiry, due time, pause, oracle freshness, smart
-  account balance and a fresh Aquarius quote against the rule's floor after the policy
-  keeper fee. When all checks pass it sends the router swap with the swap rule ID; only
-  after a confirmed swap does it send the separate token fee transfer with the fee rule
-  ID for the output token. It rejects a non-testnet passphrase before any RPC call. The
-  pass runs after the vault loop and does not write vault attempt rows.
+  `get_config`, `get_rule`, `is_paused` and `get_pending_fee` views, checks that the env
+  values match the policy, then checks rule status, expiry, due time, pause, oracle
+  freshness, smart account balance and a fresh Aquarius quote against the rule's floor
+  after the policy keeper fee. When all checks pass it sends the router swap with the
+  swap rule ID; only after a confirmed swap does it send the separate token fee transfer
+  with the fee rule ID for the output token. It rejects a non-testnet passphrase before
+  any RPC call. The pass runs after the vault loop and does not write vault attempt
+  rows. It records each result in the keeper store `smart_account_ticks` table (policy,
+  smart account, time, action, reason, swap hash, fee hash, `min_out`, fee amount), and
+  `getSmartAccountTicks(policy, limit)` lists rows newest first. `npm run smart-account:ticks -- --policy <C...>` (or set `SMART_ACCOUNT_POLICY`) prints these rows newest first with time, action, reason, swap hash, fee hash, `min_out` and fee amount; `--limit` defaults to 20. It reads the same store as the keeper (SQLite `DATA_DIR` or `DATABASE_URL`) and does not change data. Repeated waiting rows
+  with the same reason use the same 60 s backoff as the vault attempts path. Before a new swap, a
+  later tick checks any pending swap or fee transaction hash
+  saved in the keeper key/value store. If the pending swap is confirmed, the tick clears
+  its state and claims any unclaimed fee from `get_pending_fee`. If the pending swap or
+  fee failed, the tick clears its state and records a `swap_failed` or `fee_failed` row
+  for a later retry. If it is still not found after 300 s, the tick clears its state and
+  records a waiting timeout row for a later retry. A corrupt pending state stops the pass
+  with `rpc_error` before any send. Fee pending state also saves the swap hash, so fee
+  pending and recovered rows keep both hashes. An unclaimed fee from an earlier run
+  is claimed with the fee rule for its token, after the tick checks that its token is
+  pinned and its recipient matches the env. A pending swap or fee is not sent again
+  until its saved hash resolves or times out.
 - The old unauthenticated model entries `enforce` and `enforce_fee` were removed. Only
   the OpenZeppelin `Policy` entries, rule actions and views are public.
-- Tests: 28 Rust tests in `contracts/policy/src/test.rs`. They cover constructor limits
+- Tests: 29 Rust tests in `contracts/policy/src/test.rs`. They cover constructor limits
   and the testnet pair, account auth, create/cancel/pause, fee recipient validation,
   config slippage cap and minimum amounts, sell and buy floor math, DCA runs and
   completion, rule replacement, wrong call shape, bad and multi-hop chains, stale and
@@ -102,8 +117,8 @@ in tests, not deployed, not audited. No real funds.
   and exact expiry (`now == expires_at`) boundaries, low balance, no-rule fail-closed,
   fee caps, net-after-fee floor, one-time fee claims, fee claim after completion,
   replacement of an unclaimed fee allowance, failed swaps without a fee allowance,
-  buy-side fee checks, zero fee, deterministic floor invariants, and five OpenZeppelin
-  tests. The OpenZeppelin tests
+  buy-side fee checks, zero fee, the `get_pending_fee` view, deterministic floor
+  invariants, and five OpenZeppelin tests. The OpenZeppelin tests
   use a minimal test smart account with real `do_check_auth`, policy-only context rules
   and real host auth entries. They check install/uninstall validation, a swap and USDC
   fee transfer through the account auth path, and an XLM fee transfer through the XLM
@@ -111,12 +126,13 @@ in tests, not deployed, not audited. No real funds.
   a second claim). They also check rejection of a swap before due and below the floor
   without advancing the rule. One cross-layer test decodes the same payload fixture that the
   SDK test checks against   `buildOpenZeppelinAuthPayload(2)` with the contract's Rust
-  `AuthPayload` type, then re-encodes it. Added 25 focused TypeScript tests: 7 in
+  `AuthPayload` type, then re-encodes it. Added 38 focused TypeScript tests: 7 in
   `packages/sdk/src/__tests__/smart-account.test.ts`, 4 in
   `apps/keeper/src/__tests__/smart-account.test.ts`, 5 in
   `apps/keeper/src/__tests__/smart-account-env.test.ts`, 3 in
-  `apps/keeper/src/__tests__/smart-account-dry-run.test.ts` and 6 in
-  `apps/keeper/src/__tests__/smart-account-tick.test.ts`. They check the payload
+  `apps/keeper/src/__tests__/smart-account-dry-run.test.ts`, 17 in
+  `apps/keeper/src/__tests__/smart-account-tick.test.ts`, and 2 in
+  `apps/keeper/src/__tests__/smart-account-ticks.test.ts`. They check the payload
   layout and shared fixture, swap and fee call arguments, one auth entry per
   transaction, the testnet passphrase guard, keeper nonce and expiration defaults,
   signing, submission through a mock RPC server, env field validation, the tick flag
@@ -127,22 +143,35 @@ in tests, not deployed, not audited. No real funds.
   blocked cases (not due, paused, stale oracle, expired, no rule, low balance,
   off-market quote, config mismatch), no fee after a failed swap, the disabled flag,
   the non-testnet rejection before RPC calls, and that `tick` runs the pass only when
-  the smart-account option is provided.
+  the smart-account option is provided. The tick tests also cover recovery: a saved
+  pending swap that confirms and then claims its unclaimed fee, a still-pending swap
+  that waits without a new send, a failed pending swap that clears its state, an
+  unclaimed fee claimed even when the rule is not due, a pending fee transaction that
+  waits then clears, a failed pending fee transaction that retries on a later tick, a
+  failed fee claim that retries on a later tick, timed-out pending swap and fee states,
+  a corrupt pending state that stops the pass, a pending state save failure row, and that one
+  result row is saved with hashes, amounts, waiting reason, or failure reason, and that
+  the same waiting reason is skipped within 60 s and saved again after 60 s or when the
+  reason changes.   The keeper store test checks that `smart_account_ticks` rows are
+  filtered by policy and listed newest first. The view tests check policy and limit parsing
+  and formatting of swap and fee hashes, waiting reasons and failures.
 - **Still unwired / limits.** No deployment and no testnet transaction. The smart
   account in tests is a minimal test contract, not a passkey account from Smart Account
   Kit. The owner admin flow for `create_dca`, `cancel_rule` and `set_paused` is not wired
   to a passkey context rule or `execute`; tests mock the smart-account auth for those
   actions. The SDK/keeper auth helpers use only policy-only rules with an empty signers
-  map; they do not sign with a passkey, do not use a passkey verifier, and are not
-  called by the keeper tick loop. Optional smart-account env vars exist, but there is no
+  map; they do not sign with a passkey, do not use a passkey verifier, and run only in
+  the opt-in tick pass and dry run. Optional smart-account env vars exist, but there is no
   deployment data or installed-account proof yet; callers must supply the real smart
   account, rule IDs, router, token, recipient and rule state. The tick pass is wired
   behind `SMART_ACCOUNT_TICK_ENABLED=1`, but it has not run against a live smart account
   or policy contract: both must be deployed and their context rules installed first.
   Its tests use a mock RPC server and a mock Aquarius swap chain, not a live testnet RPC
-  or real Aquarius router. The pass does not write vault attempt rows, does not retry a
-  pending swap or claim a fee left pending by an earlier run, and stops when the swap
-  result is pending or failed. The dry-run command makes read-only testnet RPC and
+  or real Aquarius router. The pass does not write vault attempt rows; it writes result
+  rows to the `smart_account_ticks` table, and pending swap and fee transaction hashes
+  live in the existing keeper key/value store. Two keeper
+  processes can still submit a pending swap or fee before either saves its hash; the
+  policy rejects the duplicate swap or fee claim on chain. The dry-run command makes read-only testnet RPC and
   Aquarius calls when run; it has not been run on live testnet because no smart account
   or policy is deployed. The fee transfer helper is separate and does not run
   automatically after a swap; the caller must check swap success first.
@@ -151,7 +180,7 @@ in tests, not deployed, not audited. No real funds.
   testnet addresses. The policy does not move swap output or the fee, and it does not
   check received swap output. The fee cap uses `min_out`, not the actual swap output;
   an unclaimed fee allowance stays claimable after completion or cancel until claimed
-  or replaced by a later run. Signer/passkey verification, recovery, CAP-71 delegation,
+  or replaced by a later run. Signer/passkey verification, passkey recovery, CAP-71 delegation,
   live testnet proof and audit are still not built. Do not deploy this contract as is.
   No deployment and no real funds.
 

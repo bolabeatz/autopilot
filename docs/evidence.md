@@ -746,3 +746,61 @@ Notes (2026-12-31):
 - **Tests.** Added 6 focused tick tests in `apps/keeper/src/__tests__/smart-account-tick.test.ts` using a mock RPC server and mock Aquarius quote. They cover one swap plus fee with the env rules, the XLM fee rule for a USDC -> XLM rule, blocked cases (not due, paused, stale oracle, expired, no rule, low balance, off-market quote, config mismatch), no fee after a failed swap, the disabled flag, the non-testnet rejection before RPC calls, and `tick` running the pass only when the option is provided. Updated the env tests for the flag and policy field. Focused smart-account tests: 25 passed (7 SDK, 4 keeper submit, 5 env, 3 dry run, 6 tick).
 - **Checks.** `npx vitest run` passed 140 TypeScript tests with 1 Postgres test skipped (141 total); `npm run typecheck` and `git diff --check` passed. No contract code changed and no contract tests were rerun.
 - **Needs a live account.** The pass has not run on live testnet. It needs a deployed OpenZeppelin smart account, a deployed policy contract, and installed swap and fee context rules whose IDs, router, tokens, fee recipient and smart account match the env. It also needs a funded smart account and policy rule via the not-yet-wired passkey owner flow. Mock RPC and Aquarius only; policy-only rules with empty signers, no passkey signing or Smart Account Kit client. The tick pass does not write vault attempt rows, retries no pending swap, and does not recover a fee left pending by an earlier run. Testnet-only; not audited.
+
+## 2027-01-01: Smart-account code review hardening (no deploy)
+
+Notes (2027-01-01):
+- **View readers.** `getSmartAccountPolicyConfig` now validates the policy numeric fields against the contract limits, `getSmartAccountPolicyRule` rejects unknown numeric rule status instead of treating it as completed and rejects non-positive amounts, and `isSmartAccountPolicyPaused` rejects a non-boolean view result.
+- **Tick and env.** The tick pass now rejects a `policy` argument that differs from `SMART_ACCOUNT_POLICY` before any RPC call and skips a rule whose remaining budget is below one run. The duplicate tick-flag schema in the env loader is shared between `loadSmartAccountEnv` and `loadSmartAccountTickConfig`.
+- **Dry run.** The dry-run builder now checks both the config passphrase and any override passphrase for testnet before any RPC call.
+- **Checks.** Focused smart-account tests passed 25 tests; `npm run typecheck` and `git diff --check` passed. No contract code changed.
+- **Still unwired.** Testnet-only; no deployment, no live testnet run, no audit. Pending swaps are not tracked across ticks and a pending or failed fee is not recovered by a later tick.
+
+## 2027-01-01: Smart-account pending swap and unclaimed fee recovery (no deploy)
+
+Notes (2027-01-01):
+- **Policy view.** Added `get_pending_fee` to `contracts/policy/src/lib.rs` and the SDK reader `getSmartAccountPendingFee`. Added Rust test `get_pending_fee_view_tracks_allowance`.
+- **Recovery path.** The testnet-only smart-account tick pass now saves the hash of a pending swap or fee transaction in the keeper key/value store. On a later tick, before a new swap, it checks that hash with `getTransaction`. A confirmed pending swap clears its state and claims the unclaimed fee through `get_pending_fee`. A failed pending swap or fee clears its state for a later retry. A pending fee that is still not found waits for up to 300 s before its state is cleared. An unclaimed fee from an earlier run is claimed with the fee rule for its token after the tick checks the pending fee token is pinned and the recipient matches the env. `loop.ts` passes the keeper store to the pass.
+- **Tests.** Added 5 focused tick tests in `apps/keeper/src/__tests__/smart-account-tick.test.ts` for pending swap recovery plus fee claim, still-pending and failed pending swap, unclaimed fee when the rule is not due (XLM fee rule), pending fee transaction wait and clear, and retry after a failed fee claim. Focused smart-account tests: 30 passed (7 SDK, 4 keeper submit, 5 env, 3 dry run, 11 tick). Full `npx vitest run`: 145 passed with 1 Postgres test skipped (146 total).
+- **Checks.** `PATH="$HOME/.cargo/bin:$PATH" npm run test:contracts` passed 79 Rust tests (23 vault, 7 factory, 20 oracle, 29 policy); `npm run typecheck` and `git diff --check` passed. Test snapshots removed.
+- **Still unwired.** Testnet-only; no deployment, no live testnet run, no audit. Two keeper processes can still submit a pending swap or fee before either saves its hash; the policy rejects the duplicate swap or fee claim on chain. State is in the keeper key/value store, so a restart keeps the pending hash.
+
+## 2027-01-01: Smart-account tick result rows in the keeper store (no deploy)
+
+Notes (2027-01-01):
+- **Store.** Added the `smart_account_ticks` table to the SQLite and Postgres schemas, with `insertSmartAccountTick` and `getSmartAccountTicks(policy, limit)` on the keeper store. Each row stores policy, smart account, time, action, reason, swap hash, fee hash, `min_out` and fee amount.
+- **Tick pass.** `runSmartAccountTick` saves one result row for each tick when a store is supplied. It records swap and fee hashes, waiting reasons, recovery results, and swap or fee failure reasons. A store save error is logged and does not change the tick summary.
+- **Tests.** Added a keeper store test for smart-account tick rows (filter by policy, newest-first order, hashes, amounts, waiting and failure reasons) and a tick test that checks recorded done, waiting and failure rows. Updated the Postgres test schema reset and shared store check. Full `npx vitest run`: 147 passed with 1 Postgres test skipped (148 total); focused smart-account tests: 31 passed (7 SDK, 4 keeper submit, 5 env, 3 dry run, 12 tick). `npm run typecheck` and `git diff --check` passed. No contract code changed and no contract tests were rerun.
+- **Still unwired.** Testnet-only; no deployment, no live testnet run, no audit. Operators read rows through the store or `getSmartAccountTicks(policy, limit)`; no new web page was added.
+
+## 2027-01-01: Smart-account tick waiting-row backoff (no deploy)
+
+Notes (2027-01-01):
+- **Backoff.** `runSmartAccountTick` now checks the latest `smart_account_ticks` row for the policy before it saves a `waiting` result. It skips the insert when the latest row is also `waiting` with the same reason and is less than 60 s old. This reuses `WAITING_BACKOFF_SECS` from the vault attempts path. A different waiting reason or a later result still saves a new row.
+- **Tests.** Added a tick test that calls the pass at NOW, NOW + 30, NOW + 60 and NOW + 70 with a stale oracle, then with a paused policy. It checks that the same waiting reason is saved at NOW and NOW + 60 only, and that a new reason saves a new row. Full `npx vitest run`: 148 passed with 1 Postgres test skipped (149 total); focused smart-account tests: 32 passed (13 tick); keeper store tests: 9 passed. `npm run typecheck` and `git diff --check` passed. No contract code changed and no contract tests were rerun.
+- **Still unwired.** Testnet-only; no deployment, no live testnet run, no audit.
+
+## 2027-01-01: Smart-account tick recording review cleanup (no deploy)
+
+Notes (2027-01-01):
+- **Cleanup.** Removed the unused `id` from `SmartAccountTickRow` and selected only the needed columns in both store backends. Renamed the tick store interface to `SmartAccountTickStore`, removed an unused action type re-export, and moved the waiting backoff and insert into one `recordSmartAccountTick` helper. No behavior change.
+- **Checks.** Full `npx vitest run`: 148 passed with 1 Postgres test skipped (149 total); `npm run test:postgres`: 1 passed; `npm run typecheck` and `git diff --check` passed. No contract code changed.
+- **Still unwired.** Testnet-only; no deployment, no live testnet run, no audit.
+
+## 2027-01-01: Read-only smart-account tick CLI view (no deploy)
+
+Notes (2027-01-01):
+- **CLI view.** Added `npm run smart-account:ticks -- --policy <C...>` (`scripts/smart-account-ticks.ts`) and `apps/keeper/src/smart-account-ticks.ts`. It reads the same keeper store as the loop (SQLite `DATA_DIR` or Postgres `DATABASE_URL`) and prints smart-account tick rows newest first with time, action, reason, swap hash, fee hash, `min_out` and fee amount. `--policy` falls back to `SMART_ACCOUNT_POLICY`; `--limit` defaults to 20 (max 500). It does not write tick rows.
+- **Test.** Added 2 tests in `apps/keeper/src/__tests__/smart-account-ticks.test.ts` for policy/limit parsing and formatting of swap/fee hashes, waiting reasons and failures. A local SQLite CLI check printed saved rows with hashes and reasons.
+- **Checks.** Full `npx vitest run`: 150 passed with 1 Postgres test skipped (151 total); `npm run typecheck` and `git diff --check` passed. No store or contract code changed.
+- **Still unwired.** No deployment, no live testnet run, no audit. Testnet only.
+
+## 2027-01-01: Smart-account recovery review fixes (no deploy)
+
+Notes (2027-01-01):
+- **Fail closed on bad pending state.** A corrupt or invalid pending swap/fee KV value now stops the pass with `rpc_error` instead of being treated as empty and sending a duplicate. Pending state timestamps must be non-negative, and an optional `swapHash` must be a non-empty string.
+- **Keep both hashes through fee recovery.** Fee pending state now stores the related swap hash. Fee pending, recovered fee, failed pending fee and timeout rows keep the swap hash when it is known.
+- **Record failure and timeout rows.** A failed saved pending fee now clears state and returns `fee_failed` (`recovered_fee_failed`) for a later retry. A pending swap or fee still not found after 300 s clears state and returns a waiting `pending_swap_timeout` or `pending_fee_timeout` row without sending in that tick. A pending state save failure is reported in the row reason (`pending_state_save_failed`).
+- **Simplification.** The tick row waiting backoff now reuses `shouldRecordWaiting` from `decide.ts`.
+- **Tests.** Added 4 focused tick tests in `apps/keeper/src/__tests__/smart-account-tick.test.ts` for corrupt pending state, failed pending fee retry, timed-out pending swap/fee, and pending state save failure; extended the pending fee test to check swap hash retention. Tick tests: 17 passed. Full `npx vitest run`: 154 passed with 1 Postgres test skipped (155 total); `npm run typecheck` and `git diff --check` passed. No store or contract code changed.
+- **Residual limits.** Two keeper processes can still submit a pending swap or fee before either saves its hash; the policy rejects the duplicate on chain. If the KV save fails after a send, the hash is in the tick row and log, but a later tick cannot recover it automatically. Testnet only; no deployment, no live testnet run, no audit.
