@@ -841,3 +841,10 @@ Notes (2027-01-01):
 - **Store.** `acquireKvLock` / `releaseKvLock` use an atomic upsert on `kv_locks` in SQLite and Postgres; release deletes only when the caller owns the lock. Postgres schema cleanup includes `kv_locks`.
 - **Tests.** Added 1 SQLite lock test in `apps/keeper/src/__tests__/db.test.ts`, 2 tick tests in `apps/keeper/src/__tests__/smart-account-tick.test.ts` (concurrent ticks share one lock and send once; a held lock skips with no chain calls), and Postgres shared-store lock checks. DB tests: 10 passed. Tick tests: 21 passed. `npm run test:postgres`: 2 passed. Full vitest: 162 passed with 2 Postgres tests skipped (164 total); `npm run typecheck` and `git diff --check` passed.
 - **Still unwired.** Testnet only; no deployment, no live testnet run, no audit.
+
+## 2027-01-01: Landing proof strip updated to current factory (no deploy)
+
+Notes (2027-01-01):
+- **Landing proofs.** `apps/web/lib/proofs.ts` now lists the current factory deploy `447093e7…a00d` (ledger 6500147), the 2026-12-29 full-pass vault, keeper fills, cancel and withdraw transactions (ledgers 6500378–6500419) instead of the retired factory `375f2466…d216a0` run (ledgers 6383502–6402050). `ProofStrip` computes its ledger range from the list so the heading cannot drift.
+- **Build.** `npm run build -w web` passed. The live Railway landing page still shows the old proof strip until this branch is merged and deployed; live `/operator/smart-account` currently answers 404. `GET /api/health` on the live host is ok, with the current factory, oracle, demo pool and shared Postgres.
+- **No deploy.** Uncommitted; no deployment or testnet state changed.

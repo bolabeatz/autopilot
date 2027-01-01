@@ -3,6 +3,9 @@ import { shortHash, TX_EXPLORER } from "@/lib/format";
 
 /** Real testnet transactions on the landing page. Every link opens stellar.expert (testnet). */
 export default function ProofStrip() {
+  const ledgers = PROOFS.map((p) => p.ledger);
+  const firstLedger = Math.min(...ledgers);
+  const lastLedger = Math.max(...ledgers);
   return (
     <section aria-label="Testnet proofs" className="mx-auto max-w-[1080px] px-5 py-10 sm:py-12">
       <div className="flex flex-wrap items-end justify-between gap-3">
@@ -12,7 +15,9 @@ export default function ProofStrip() {
             Each row links to stellar.expert (testnet). Test funds only. USDC on testnet has no real value.
           </p>
         </div>
-        <p className="text-xs text-quiet">Ledger 6383502 – 6402050</p>
+        <p className="text-xs text-quiet">
+          Ledger {firstLedger} – {lastLedger}
+        </p>
       </div>
       <ul className="mt-5 grid gap-2.5 sm:grid-cols-2 lg:grid-cols-4">
         {PROOFS.map((p) => (
