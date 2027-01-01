@@ -107,6 +107,10 @@ export interface Store {
   getOkAttempt(vaultDbId: number, onchainId: bigint): Promise<AttemptRow | null>;
   getLastPendingAttempt(vaultDbId: number, onchainId: bigint): Promise<AttemptRow | null>;
   setKv(key: string, value: string): Promise<void>;
+  /** Acquire a time-limited lock only if no unexpired owner holds the key. */
+  acquireKvLock(key: string, owner: string, now: number, ttlSecs: number): Promise<boolean>;
+  /** Release a lock only when the caller still owns it. */
+  releaseKvLock(key: string, owner: string): Promise<void>;
   getVaultByContractId(contractId: string): Promise<VaultRow | null>;
   getVaultByOwner(owner: string): Promise<VaultRow | null>;
   getOrdersByVault(vaultDbId: number): Promise<Order[]>;
@@ -173,6 +177,12 @@ CREATE TABLE IF NOT EXISTS attempts (
 CREATE TABLE IF NOT EXISTS kv (
   key TEXT PRIMARY KEY,
   value TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS kv_locks (
+  key TEXT PRIMARY KEY,
+  owner TEXT NOT NULL,
+  expires_at INTEGER NOT NULL
 );
 
 CREATE TABLE IF NOT EXISTS smart_account_ticks (
@@ -263,6 +273,12 @@ CREATE UNIQUE INDEX IF NOT EXISTS idx_attempts_ok_tx
 CREATE TABLE IF NOT EXISTS kv (
   key TEXT PRIMARY KEY,
   value TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS kv_locks (
+  key TEXT PRIMARY KEY,
+  owner TEXT NOT NULL,
+  expires_at BIGINT NOT NULL
 );
 
 CREATE TABLE IF NOT EXISTS smart_account_ticks (
@@ -544,6 +560,23 @@ function createSqliteStore(db: Database.Database): Store {
       ).run(key, value);
     },
 
+    async acquireKvLock(key, owner, now, ttlSecs) {
+      const info = db
+        .prepare(
+          `INSERT INTO kv_locks (key, owner, expires_at) VALUES (?, ?, ?)
+           ON CONFLICT(key) DO UPDATE SET
+             owner = excluded.owner,
+             expires_at = excluded.expires_at
+           WHERE kv_locks.expires_at <= ?`,
+        )
+        .run(key, owner, now + ttlSecs, now);
+      return info.changes > 0;
+    },
+
+    async releaseKvLock(key, owner) {
+      db.prepare("DELETE FROM kv_locks WHERE key = ? AND owner = ?").run(key, owner);
+    },
+
     async getVaultByContractId(contractId) {
       const row = db.prepare("SELECT * FROM vaults WHERE contract_id = ?").get(contractId) as
         | RawVaultRow
@@ -816,6 +849,23 @@ async function postgresStore(databaseUrl: string): Promise<Store> {
         "INSERT INTO kv (key, value) VALUES ($1, $2) ON CONFLICT(key) DO UPDATE SET value = excluded.value",
         [key, value],
       );
+    },
+
+    async acquireKvLock(key, owner, now, ttlSecs) {
+      const result = await pool.query(
+        `INSERT INTO kv_locks (key, owner, expires_at) VALUES ($1, $2, $3)
+         ON CONFLICT(key) DO UPDATE SET
+           owner = EXCLUDED.owner,
+           expires_at = EXCLUDED.expires_at
+         WHERE kv_locks.expires_at <= $4
+         RETURNING key`,
+        [key, owner, now + ttlSecs, now],
+      );
+      return (result.rowCount ?? 0) > 0;
+    },
+
+    async releaseKvLock(key, owner) {
+      await pool.query("DELETE FROM kv_locks WHERE key = $1 AND owner = $2", [key, owner]);
     },
 
     async getVaultByContractId(contractId) {

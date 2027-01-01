@@ -46,14 +46,14 @@ maybe("postgres store", () => {
     dir = mkdtempSync(join(tmpdir(), "autopilot-pg-test-"));
     admin = new Pool({ connectionString: TEST_DATABASE_URL });
     await admin.query(
-      "DROP TABLE IF EXISTS smart_account_ticks, attempts, orders, vaults, kv CASCADE",
+      "DROP TABLE IF EXISTS smart_account_ticks, attempts, orders, vaults, kv_locks, kv CASCADE",
     );
   });
 
   afterAll(async () => {
     for (const store of opened.splice(0)) await store.close().catch(() => {});
     await admin
-      .query("DROP TABLE IF EXISTS smart_account_ticks, attempts, orders, vaults, kv CASCADE")
+      .query("DROP TABLE IF EXISTS smart_account_ticks, attempts, orders, vaults, kv_locks, kv CASCADE")
       .catch(() => {});
     await admin.end().catch(() => {});
     rmSync(dir, { recursive: true, force: true });
@@ -114,6 +114,14 @@ maybe("postgres store", () => {
 
     await web.setKv("shared-key", "from-web");
     expect(await keeper.getKv("shared-key")).toBe("from-web");
+
+    expect(await web.acquireKvLock("shared-lock", "web", 1000, 300)).toBe(true);
+    expect(await keeper.acquireKvLock("shared-lock", "keeper", 1010, 300)).toBe(false);
+    expect(await keeper.acquireKvLock("shared-lock", "keeper", 1300, 300)).toBe(true);
+    await web.releaseKvLock("shared-lock", "web");
+    expect(await web.acquireKvLock("shared-lock", "web", 1301, 300)).toBe(false);
+    await keeper.releaseKvLock("shared-lock", "keeper");
+    expect(await web.acquireKvLock("shared-lock", "web", 1301, 300)).toBe(true);
 
     await keeper.insertSmartAccountTick({
       policy: "CPOLICY",

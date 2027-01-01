@@ -257,6 +257,7 @@ function fakeQuoteFetch(
 
 function fakeStore(initial: Record<string, string> = {}) {
   const data = new Map(Object.entries(initial));
+  const locks = new Map<string, { owner: string; expiresAt: number }>();
   const ticks: InsertSmartAccountTickInput[] = [];
   const rows: SmartAccountTickRow[] = [];
   return {
@@ -264,6 +265,16 @@ function fakeStore(initial: Record<string, string> = {}) {
       getKv: async (key: string) => data.get(key) ?? null,
       setKv: async (key: string, value: string) => {
         data.set(key, value);
+      },
+      acquireKvLock: async (key: string, owner: string, now: number, ttlSecs: number) => {
+        const current = locks.get(key);
+        if (current && current.expiresAt > now) return false;
+        locks.set(key, { owner, expiresAt: now + ttlSecs });
+        return true;
+      },
+      releaseKvLock: async (key: string, owner: string) => {
+        const current = locks.get(key);
+        if (current?.owner === owner) locks.delete(key);
       },
       insertSmartAccountTick: async (input: InsertSmartAccountTickInput) => {
         ticks.push(input);
@@ -288,6 +299,7 @@ function fakeStore(initial: Record<string, string> = {}) {
           .map(({ row }) => row),
     },
     ticks,
+    locks,
     get: (key: string) => data.get(key) ?? null,
   };
 }
@@ -1039,14 +1051,69 @@ describe("smart-account tick pass", () => {
     ]);
   });
 
+  it("holds a per-policy lock so two keeper processes do not send twice", async () => {
+    const mem = fakeStore();
+    const first = fakeServer();
+    const second = fakeServer();
+    const options = (fake: ReturnType<typeof fakeServer>) => ({
+      config: CONFIG,
+      policy: POLICY,
+      now: () => NOW,
+      fetchImpl: fakeQuoteFetch(),
+      store: mem.store,
+    });
+    const [one, two] = await Promise.all([
+      runSmartAccountTick(first.chain, options(first)),
+      runSmartAccountTick(second.chain, options(second)),
+    ]);
+    expect([one.action, two.action].sort()).toEqual(["done", "waiting"]);
+    const locked = one.action === "waiting" ? one : two;
+    expect(locked.reason).toBe("tick_locked");
+    expect(first.calls.send + second.calls.send).toBe(2);
+    expect(mem.locks.size).toBe(0);
+    expect(
+      await mem.store.acquireKvLock(`smart_account:lock:${POLICY}`, "next", NOW, 300),
+    ).toBe(true);
+  });
+
+  it("skips a held policy lock without making chain calls", async () => {
+    const mem = fakeStore();
+    expect(
+      await mem.store.acquireKvLock(`smart_account:lock:${POLICY}`, "other-keeper", NOW, 300),
+    ).toBe(true);
+    const fake = fakeServer();
+    const result = await runSmartAccountTick(fake.chain, {
+      config: CONFIG,
+      policy: POLICY,
+      now: () => NOW + 10,
+      fetchImpl: fakeQuoteFetch(),
+      store: mem.store,
+    });
+    expect(result.action).toBe("waiting");
+    expect(result.reason).toBe("tick_locked");
+    expect(fake.calls.getAccount).toBe(0);
+    expect(fake.calls.send).toBe(0);
+  });
+
   it("runs from the tick loop only when the smart-account option is provided", async () => {
     const kv = new Map<string, string>();
+    const locks = new Map<string, { owner: string; expiresAt: number }>();
     const db = {
       getVaults: async () => [],
       getActiveOrders: async () => [],
       getKv: async (key: string) => kv.get(key) ?? null,
       setKv: async (key: string, value: string) => {
         kv.set(key, value);
+      },
+      acquireKvLock: async (key: string, owner: string, now: number, ttlSecs: number) => {
+        const current = locks.get(key);
+        if (current && current.expiresAt > now) return false;
+        locks.set(key, { owner, expiresAt: now + ttlSecs });
+        return true;
+      },
+      releaseKvLock: async (key: string, owner: string) => {
+        const current = locks.get(key);
+        if (current?.owner === owner) locks.delete(key);
       },
       insertSmartAccountTick: async () => {},
       getSmartAccountTicks: async () => [],

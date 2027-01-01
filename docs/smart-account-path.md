@@ -94,8 +94,10 @@ in tests, not deployed, not audited. No real funds.
   any RPC call. The pass runs after the vault loop and does not write vault attempt
   rows. It records each result in the keeper store `smart_account_ticks` table (policy,
   smart account, time, action, reason, swap hash, fee hash, `min_out`, fee amount), and
-  `getSmartAccountTicks(policy, limit)` lists rows newest first. `npm run smart-account:ticks -- --policy <C...>` (or set `SMART_ACCOUNT_POLICY`) prints these rows newest first with time, action, reason, swap hash, fee hash, `min_out` and fee amount; `--limit` defaults to 20.   It reads the same store as the keeper (SQLite `DATA_DIR` or `DATABASE_URL`) and does not change data. A read-only web page at `/operator/smart-account?policy=<C...>` shows the same recent rows with action, reason, swap hash, fee hash and amounts, with links to the testnet explorer; it rejects a non-testnet network env. Repeated waiting rows
-  with the same reason use the same 60 s backoff as the vault attempts path. Before a new swap, a
+  `getSmartAccountTicks(policy, limit)` lists rows newest first. `npm run smart-account:ticks -- --policy <C...>` (or set `SMART_ACCOUNT_POLICY`) prints these rows newest first with time, action, reason, swap hash, fee hash, `min_out` and fee amount; `--limit` defaults to 20.   It reads the same store as the keeper (SQLite `DATA_DIR` or `DATABASE_URL`) and does not change data. A read-only web page at `/operator/smart-account?policy=<C...>` shows the same recent rows with action, reason, swap hash, fee hash and amounts, with links to the testnet explorer; it rejects a non-testnet network env.   Repeated waiting rows
+  with the same reason and repeated `swap_pending` or `fee_pending` rows for the same transaction
+  hash use the same 60 s backoff as the vault attempts path. A new pending hash is saved at once.
+  Before a new swap, a
   later tick checks any pending swap or fee transaction hash
   saved in the keeper key/value store. If the pending swap is confirmed, the tick clears
   its state and claims any unclaimed fee from `get_pending_fee`. If the pending swap or
@@ -127,11 +129,11 @@ in tests, not deployed, not audited. No real funds.
   a second claim). They also check rejection of a swap before due and below the floor
   without advancing the rule. One cross-layer test decodes the same payload fixture that the
   SDK test checks against   `buildOpenZeppelinAuthPayload(2)` with the contract's Rust
-  `AuthPayload` type, then re-encodes it. Added 41 focused TypeScript tests: 7 in
+  `AuthPayload` type, then re-encodes it. Added 45 focused TypeScript tests: 7 in
   `packages/sdk/src/__tests__/smart-account.test.ts`, 4 in
   `apps/keeper/src/__tests__/smart-account.test.ts`, 5 in
   `apps/keeper/src/__tests__/smart-account-env.test.ts`, 3 in
-  `apps/keeper/src/__tests__/smart-account-dry-run.test.ts`, 17 in
+  `apps/keeper/src/__tests__/smart-account-dry-run.test.ts`, 21 in
   `apps/keeper/src/__tests__/smart-account-tick.test.ts`, 2 in
   `apps/keeper/src/__tests__/smart-account-ticks.test.ts`, and 3 in
   `apps/web/lib/__tests__/smart-account-ticks.test.ts`. They check the payload
@@ -154,8 +156,12 @@ in tests, not deployed, not audited. No real funds.
   a corrupt pending state that stops the pass, a pending state save failure row, and that one
   result row is saved with hashes, amounts, waiting reason, or failure reason, and that
   the same waiting reason is skipped within 60 s and saved again after 60 s or when the
-  reason changes.   The keeper store test checks that `smart_account_ticks` rows are
-  filtered by policy and listed newest first. The CLI view tests check policy and limit
+  reason changes. Repeated `swap_pending` and `fee_pending` rows for the same hash are
+  skipped within 60 s and saved again after 60 s; a new pending hash is saved at once.   The keeper store test checks that `smart_account_ticks` rows are
+  filtered by policy and listed newest first, and that `kv_locks` locks are exclusive,
+  expire and release only for the owner. Tick tests check that a held lock stops a
+  second keeper (`tick_locked`) and that two concurrent ticks share one per-policy lock
+  so only one sends. The CLI view tests check policy and limit
   parsing and formatting of swap and fee hashes, waiting reasons and failures. The web
   view tests check query and env parsing, the testnet-only guard, loading recent rows and
   amount formatting.
@@ -173,9 +179,12 @@ in tests, not deployed, not audited. No real funds.
   Its tests use a mock RPC server and a mock Aquarius swap chain, not a live testnet RPC
   or real Aquarius router. The pass does not write vault attempt rows; it writes result
   rows to the `smart_account_ticks` table, and pending swap and fee transaction hashes
-  live in the existing keeper key/value store. Two keeper
-  processes can still submit a pending swap or fee before either saves its hash; the
-  policy rejects the duplicate swap or fee claim on chain. The dry-run command makes read-only testnet RPC and
+  live in the existing keeper key/value store. The tick pass takes a 300 s per-policy
+  lock in that store (`kv_locks`) before it reads pending state or sends. A second keeper
+  that shares the store gets a `tick_locked` waiting row instead of sending; keepers with
+  separate stores can still race on chain, where the policy rejects the duplicate swap
+  or fee claim. If a keeper dies after a send before it saves the hash, the duplicate is
+  still rejected on chain. The dry-run command makes read-only testnet RPC and
   Aquarius calls when run; it has not been run on live testnet because no smart account
   or policy is deployed. The fee transfer helper is separate and does not run
   automatically after a swap; the caller must check swap success first.

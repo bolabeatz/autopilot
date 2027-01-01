@@ -84,7 +84,7 @@ These are deliberate limits or open items. They are not an audit result.
    It implements OpenZeppelin's `Policy` trait (`stellar-accounts` pinned to commit
    `e330dec`, tag `v0.9.0-rc.2`) and has unit tests through a minimal OpenZeppelin smart
    account's real auth path. Testnet-only SDK and keeper helpers can build policy-only
-   OpenZeppelin auth payloads and separate swap and fee transfer transactions, with 41
+   OpenZeppelin auth payloads and separate swap and fee transfer transactions, with 45
    focused TypeScript tests. An optional testnet-only env config loads the smart account,
    swap rule, XLM and USDC fee rules, pinned router and tokens, fee recipient, an
    explicit `SMART_ACCOUNT_TICK_ENABLED` flag and policy contract address;
@@ -93,7 +93,9 @@ These are deliberate limits or open items. They are not an audit result.
    policy rule and views, sends the swap, and sends the fee after a confirmed swap.
    `npm run smart-account:ticks -- --policy C...` and the read-only web page
    `/operator/smart-account?policy=C...` list saved tick rows with swap and fee hashes,
-   waiting reasons and failures.
+   waiting reasons and failures. A 300 s per-policy lock in the shared store stops two
+   keepers from sending at the same time; keepers with separate stores can still race and
+   the policy rejects the duplicate claim on chain.
    They are not wired to CAP-71 or a deployed passkey account; they are not deployed, and
    the dry run and tick pass have not run on live testnet.
    The policy does not move the keeper fee or swap output, and the path is not audited.
@@ -126,7 +128,7 @@ npm run verify
 ```
 
 Current local results on 2027-01-01: 79 Rust tests passed (50 vault/factory/oracle +
-29 policy prototype); 157 TypeScript tests passed with 1 Postgres test skipped unless
+29 policy prototype); 162 TypeScript tests passed with 2 Postgres tests skipped unless
 `npm run test:postgres` is used; typecheck and web build passed. `docs/evidence.md` is
 the append-only proof log.
 

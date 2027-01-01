@@ -833,3 +833,11 @@ Notes (2027-01-01):
 - **Backoff.** `recordSmartAccountTick` now skips a repeated `swap_pending` or `fee_pending` row when the latest row for the policy has the same action, reason and transaction hash, and is less than 60 s old. A new pending hash is saved at once; after 60 s the same pending row is saved again. Waiting-row backoff is unchanged.
 - **Tests.** Added 2 focused tick tests in `apps/keeper/src/__tests__/smart-account-tick.test.ts`: repeated `swap_pending` rows for the same hash back off, a new hash is saved at once, and the same hash is saved again after 60 s; repeated `fee_pending` rows for the same hash back off and are saved again after 60 s. Tick tests: 19 passed. Full `npx vitest run`: 159 passed with 2 Postgres tests skipped (161 total); `npm run typecheck` and `git diff --check` passed. No store or contract code changed.
 - **Still unwired.** Testnet only; no deployment, no live testnet run, no audit.
+
+## 2027-01-01: Per-policy store lock for smart-account keeper ticks (no deploy)
+
+Notes (2027-01-01):
+- **Race fix.** Smart-account ticks now take a 300 s per-policy lock in the keeper store (`kv_locks`) before they read pending state or send. A second keeper that shares the store gets a `tick_locked` waiting row instead of sending a duplicate swap or fee. The lock is released in `finally`, and an expired lock can be taken over. Keepers with separate stores can still race on chain; the policy rejects the duplicate claim.
+- **Store.** `acquireKvLock` / `releaseKvLock` use an atomic upsert on `kv_locks` in SQLite and Postgres; release deletes only when the caller owns the lock. Postgres schema cleanup includes `kv_locks`.
+- **Tests.** Added 1 SQLite lock test in `apps/keeper/src/__tests__/db.test.ts`, 2 tick tests in `apps/keeper/src/__tests__/smart-account-tick.test.ts` (concurrent ticks share one lock and send once; a held lock skips with no chain calls), and Postgres shared-store lock checks. DB tests: 10 passed. Tick tests: 21 passed. `npm run test:postgres`: 2 passed. Full vitest: 162 passed with 2 Postgres tests skipped (164 total); `npm run typecheck` and `git diff --check` passed.
+- **Still unwired.** Testnet only; no deployment, no live testnet run, no audit.

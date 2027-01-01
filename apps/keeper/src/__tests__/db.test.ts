@@ -261,4 +261,17 @@ describe("keeper store", () => {
     expect(await db.getAttemptsByVault(vault.id)).toHaveLength(3);
     expect((await db.getOkAttempt(vault.id, 1n))?.tx_hash).toBe("HASH2");
   });
+
+  it("acquires and releases time-limited kv locks", async () => {
+    const db = await openSqlite();
+    expect(await db.acquireKvLock("lock", "one", 1000, 300)).toBe(true);
+    expect(await db.acquireKvLock("lock", "two", 1100, 300)).toBe(false);
+    expect(await db.acquireKvLock("lock", "two", 1300, 300)).toBe(true);
+
+    await db.releaseKvLock("lock", "one");
+    expect(await db.acquireKvLock("lock", "one", 1301, 300)).toBe(false);
+
+    await db.releaseKvLock("lock", "two");
+    expect(await db.acquireKvLock("lock", "one", 1301, 300)).toBe(true);
+  });
 });

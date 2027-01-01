@@ -1,3 +1,4 @@
+import { randomBytes } from "node:crypto";
 import {
   TESTNET_PASSPHRASE,
   computeOracleFloor,
@@ -48,10 +49,13 @@ import {
  */
 
 const PENDING_TX_TIMEOUT_SECS = 300;
+const SMART_ACCOUNT_LOCK_TTL_SECS = 300;
 
 export interface SmartAccountTickStore {
   getKv(key: string): Promise<string | null>;
   setKv(key: string, value: string): Promise<void>;
+  acquireKvLock(key: string, owner: string, now: number, ttlSecs: number): Promise<boolean>;
+  releaseKvLock(key: string, owner: string): Promise<void>;
   insertSmartAccountTick(input: InsertSmartAccountTickInput): Promise<void>;
   getSmartAccountTicks(policy: string, limit?: number): Promise<SmartAccountTickRow[]>;
 }
@@ -127,6 +131,10 @@ function pendingKey(kind: "swap" | "fee", policy: string): string {
   return `smart_account:pending_${kind}:${policy}`;
 }
 
+function lockKey(policy: string): string {
+  return `smart_account:lock:${policy}`;
+}
+
 async function executeSmartAccountTick(
   chain: ChainCtx,
   options: SmartAccountTickOptions,
@@ -197,6 +205,26 @@ async function executeSmartAccountTick(
     }
   };
 
+  const tickLockKey = lockKey(policy);
+  let lockOwner: string | undefined;
+  if (store) {
+    lockOwner = randomBytes(8).toString("hex");
+    let acquired: boolean;
+    try {
+      acquired = await store.acquireKvLock(
+        tickLockKey,
+        lockOwner,
+        now,
+        SMART_ACCOUNT_LOCK_TTL_SECS,
+      );
+    } catch (err) {
+      return wait("rpc_error", shortError(err));
+    }
+    if (!acquired) {
+      return wait("tick_locked", "another keeper holds the policy tick lock");
+    }
+  }
+  try {
   let policyConfig: SmartAccountPolicyConfig;
   try {
     policyConfig = await getSmartAccountPolicyConfig(
@@ -637,6 +665,15 @@ async function executeSmartAccountTick(
     minOut: minOut.toString(),
     feeAmount: feeAmount.toString(),
   };
+  } finally {
+    if (store && lockOwner) {
+      try {
+        await store.releaseKvLock(tickLockKey, lockOwner);
+      } catch (err) {
+        log(`smart-account tick lock release failed: ${shortError(err)}`);
+      }
+    }
+  }
 }
 
 const BACKOFF_ACTIONS: ReadonlySet<SmartAccountTickAction> = new Set([
