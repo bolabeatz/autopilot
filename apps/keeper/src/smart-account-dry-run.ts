@@ -60,7 +60,10 @@ export async function buildSmartAccountDryRun(
   options: SmartAccountDryRunOptions,
 ): Promise<SmartAccountDryRunResult> {
   const networkPassphrase = options.networkPassphrase ?? options.config.networkPassphrase;
-  if (networkPassphrase !== TESTNET_PASSPHRASE) {
+  if (
+    networkPassphrase !== TESTNET_PASSPHRASE ||
+    options.config.networkPassphrase !== TESTNET_PASSPHRASE
+  ) {
     throw new Error("smart-account dry run is testnet-only");
   }
   if (options.amountIn <= 0n) {

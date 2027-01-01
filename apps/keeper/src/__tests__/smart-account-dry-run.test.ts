@@ -214,6 +214,23 @@ describe("smart-account dry run", () => {
     ).rejects.toThrow(/testnet-only/);
     expect(mainnet.calls.getAccount).toBe(0);
     expect(mainnet.calls.send).toBe(0);
+
+    const badConfig = fakeServer();
+    await expect(
+      buildSmartAccountDryRun({
+        config: {
+          ...CONFIG,
+          networkPassphrase: "Public Global Stellar Network ; September 2015",
+        },
+        server: badConfig.server,
+        source: badConfig.source,
+        networkPassphrase: TESTNET_PASSPHRASE,
+        amountIn: 10_000_000n,
+        feeAmount: 10_000n,
+        fetchImpl: fakeQuoteFetch(),
+      }),
+    ).rejects.toThrow(/testnet-only/);
+    expect(badConfig.calls.getAccount).toBe(0);
     expect(calls.send).toBe(0);
   });
 });

@@ -81,13 +81,14 @@ const stellarNetwork = trimOptional
   .transform((value) => value ?? "testnet")
   .refine((value) => value === "testnet", "STELLAR_NETWORK must be testnet");
 
-const tickEnabled = trimOptional
+const tickFlag = trimOptional
   .transform((value) => value ?? "0")
   .refine(
     (value) => value === "0" || value === "1",
     "SMART_ACCOUNT_TICK_ENABLED must be 0 or 1",
-  )
-  .transform((value) => value === "1");
+  );
+
+const tickEnabled = tickFlag.transform((value) => value === "1");
 
 const policyAddress = trimOptional.refine(
   (value) => value === undefined || isContractAddress(value),
@@ -206,13 +207,7 @@ export interface SmartAccountTickConfig {
 export function loadSmartAccountTickConfig(
   source: NodeJS.ProcessEnv = process.env,
 ): SmartAccountTickConfig | null {
-  const flag = trimOptional
-    .transform((value) => value ?? "0")
-    .refine(
-      (value) => value === "0" || value === "1",
-      "SMART_ACCOUNT_TICK_ENABLED must be 0 or 1",
-    )
-    .safeParse(source.SMART_ACCOUNT_TICK_ENABLED);
+  const flag = tickFlag.safeParse(source.SMART_ACCOUNT_TICK_ENABLED);
   if (!flag.success) {
     throw new Error("Invalid smart-account env: SMART_ACCOUNT_TICK_ENABLED must be 0 or 1");
   }
