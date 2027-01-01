@@ -804,3 +804,18 @@ Notes (2027-01-01):
 - **Simplification.** The tick row waiting backoff now reuses `shouldRecordWaiting` from `decide.ts`.
 - **Tests.** Added 4 focused tick tests in `apps/keeper/src/__tests__/smart-account-tick.test.ts` for corrupt pending state, failed pending fee retry, timed-out pending swap/fee, and pending state save failure; extended the pending fee test to check swap hash retention. Tick tests: 17 passed. Full `npx vitest run`: 154 passed with 1 Postgres test skipped (155 total); `npm run typecheck` and `git diff --check` passed. No store or contract code changed.
 - **Residual limits.** Two keeper processes can still submit a pending swap or fee before either saves its hash; the policy rejects the duplicate on chain. If the KV save fails after a send, the hash is in the tick row and log, but a later tick cannot recover it automatically. Testnet only; no deployment, no live testnet run, no audit.
+
+## 2027-01-01: Read-only smart-account operator web view (no deploy)
+
+Notes (2027-01-01):
+- **Web view.** Added `/operator/smart-account` (`apps/web/app/operator/smart-account/page.tsx`) and `apps/web/lib/smart-account-ticks.ts`. It reads recent rows for one policy from the shared keeper store (SQLite `DATA_DIR` or Postgres `DATABASE_URL`) and shows time, action, reason, swap hash, fee hash, `min_out` and fee amount. Hash links go to the Stellar testnet explorer. `policy` comes from the query or `SMART_ACCOUNT_POLICY`; `limit` defaults to 20 (max 100). It checks `STELLAR_NETWORK=testnet` and the testnet passphrase before opening the store. The Keepers page links to it.
+- **Test.** Added 3 tests in `apps/web/lib/__tests__/smart-account-ticks.test.ts` for query/env parsing, reject of bad input and non-testnet env, loading rows and formatting amounts. Focused smart-account tests: 41 passed (7 SDK, 4 keeper submit, 5 env, 3 dry run, 17 tick, 2 CLI view, 3 web view). Full `npx vitest run`: 157 passed with 1 Postgres test skipped (158 total); `npm run typecheck`, `git diff --check` and `npm run build` passed. Started the built web server with a temporary SQLite store and checked the no-policy and valid-policy HTML responses. No store or contract code changed.
+- **Still unwired.** No deployment, no live testnet run, no audit. Testnet only.
+
+## 2027-01-01: Smart-account recovery row and view review fixes (no deploy)
+
+Notes (2027-01-01):
+- **Recovery amounts.** Pending swap and fee state now saves the known `min_out` and fee amount as well as the swap hash. Pending, failed, timeout and recovered rows keep those amounts when known. Bad stored amount metadata fails closed like other bad pending state.
+- **Web query defaults.** An empty `policy` query value now falls back to `SMART_ACCOUNT_POLICY`, and empty `STELLAR_NETWORK` or `NETWORK_PASSPHRASE` values use the testnet defaults, matching the other env loaders.
+- **Tests.** Focused tick, CLI view, web view and store tests: 31 passed (17 tick, 2 CLI view, 3 web view, 9 store). `npm run typecheck` and `git diff --check` passed. No store or contract code changed.
+- **Residual limits.** Testnet only; no deployment, no live testnet run, no audit. Two keeper processes can still submit a pending swap or fee before either saves its hash. A failed KV save after a send leaves the hash in the row and log only.
