@@ -27,7 +27,8 @@
     "demo": "tsx scripts/demo.ts",
     "e2e": "tsx scripts/e2e.ts",
     "move-price": "tsx scripts/move-price.ts",
-    "smart-account:dry-run": "tsx scripts/smart-account-dry-run.ts"
+    "smart-account:dry-run": "tsx scripts/smart-account-dry-run.ts",
+    "smart-account:ticks": "tsx scripts/smart-account-ticks.ts"
   },
   "devDependencies": {
     "@types/better-sqlite3": "^7.6.13",
