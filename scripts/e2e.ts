@@ -554,7 +554,8 @@ async function main(): Promise<void> {
     );
     const after = await getOrder(server, NETWORK_PASSPHRASE, keeper.publicKey(), vault, id);
     if (after.status !== "completed") throw new Error(`${kind} did not complete: ${after.status}`);
-    log(`${kind} trigger #${id}: completed, amount_out ${attempt.amount_out ?? "n/a"}`);
+    const amountOut = "amount_out" in attempt ? attempt.amount_out : undefined;
+    log(`${kind} trigger #${id}: completed, amount_out ${amountOut ?? "n/a"}`);
   };
 
   // Limit sell: 5% below the oracle price, so the oracle price is at or above the target.

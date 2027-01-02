@@ -4,10 +4,9 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
-import { fileURLToPath } from "node:url";
 import EmbeddedPostgres from "embedded-postgres";
 
-const ROOT = fileURLToPath(new URL("..", import.meta.url));
+const ROOT = resolve(__dirname, "..");
 const TEST_FILE = "apps/keeper/src/__tests__/postgres.test.ts";
 const DB_NAME = "autopilot_test";
 
@@ -42,7 +41,7 @@ function runVitest(databaseUrl: string): Promise<number> {
   const forward = (signal: NodeJS.Signals) => child.kill(signal);
   process.once("SIGINT", forward);
   process.once("SIGTERM", forward);
-  return new Promise((resolveCode, reject) => {
+  return new Promise<number>((resolveCode, reject) => {
     child.once("error", reject);
     child.once("exit", (code, signal) => resolveCode(code ?? (signal ? 1 : 0)));
   }).finally(() => {
