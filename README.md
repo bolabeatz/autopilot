@@ -13,7 +13,7 @@ From clone to `npm run doctor` to the live web app. No secrets are needed: the d
 Requirements: Node `22.12+`. Rust and Stellar CLI are not needed for this path.
 
 ```bash
-git clone https://github.com/bolabeatz/autopilot.git
+git clone https://github.com/waypoint-works/autopilot.git
 cd autopilot
 npm install
 cp .env.example .env        # leave keys empty; testnet only
@@ -40,7 +40,7 @@ The same app is live on Railway (public host, no setup). The Railway project `au
 - Read-only dashboard, no wallet: https://autopilot-stellar.up.railway.app/app?vault=CCPRLNVCSEPCJFBHB3DZD4INQZWBQJ7FLA5HAHFFLUCKYPU3JCTCWOP4
 - Keeper guide and public fee dashboard: https://autopilot-stellar.up.railway.app/keepers
 - Release status (2026-12-29): factory `CBJS6WRKGVWAZIQFGF7VOIWLQMBMSNYSXZQKFQ7YGHDHQUR5SP2GFGPE` pins oracle aggregator `CC6FHHC44B7YJWNWVJHJYZ7FNOK2WJMHS6BGB75IQBZ3TEKAJ34J4AIW` (Reflector primary + Chainlink XLM/USD fallback with a 6 h max age and a 5% agreement check); fresh demo vault `CCPRLNVCSEPCJFBHB3DZD4INQZWBQJ7FLA5HAHFFLUCKYPU3JCTCWOP4` started with 120 XLM + 50 testnet USDC; its DCA sell (5 XLM -> testnet USDC every 300 s, budget 80 XLM) is completed after 16 Railway keeper fills (80 XLM sold), and the vault holds 40 XLM + 80.5547714 testnet USDC with 1 active limit-sell trigger (snapshot 2026-12-29 07:50 UTC); SQLite lives on a persistent volume at `/data` (`DATA_DIR=/data`); `DEMO_MAX_ORDER_XLM` default is 1000 (was 20); full e2e pass in `docs/evidence.md`; `npm run verify` checks 370 tx hashes and 8 contracts.
-- Demo video (2:34, narration + music): https://autopilot-stellar.up.railway.app/demo.mp4 (direct .mp4 on the site; source file: https://github.com/bolabeatz/autopilot/blob/main/apps/web/public/demo.mp4; recorded 2026-12-28 on the previous demo vault `CDGZ…ZG2J`; the old `/brag.mp4` path still works through a rewrite in `apps/web/next.config.ts`)
+- Demo video (2:34, narration + music): https://autopilot-stellar.up.railway.app/demo.mp4 (direct .mp4 on the site; source file: https://github.com/waypoint-works/autopilot/blob/main/apps/web/public/demo.mp4; recorded 2026-12-28 on the previous demo vault `CDGZ…ZG2J`; the old `/brag.mp4` path still works through a rewrite in `apps/web/next.config.ts`)
 - Poster: https://autopilot-stellar.up.railway.app/demo.jpg (the old `/brag.jpg` path still works through the same rewrite)
 - Host guide: [`docs/deploy-railway.md`](docs/deploy-railway.md)
 
@@ -54,7 +54,7 @@ History (both Netlify hosts now return 503): the Netlify site was linked to this
 
 Exact evidence links:
 
-- Full append-only proof log: [`docs/evidence.md`](https://github.com/bolabeatz/autopilot/blob/main/docs/evidence.md)
+- Full append-only proof log: [`docs/evidence.md`](https://github.com/waypoint-works/autopilot/blob/main/docs/evidence.md)
 - Current factory deploy tx: [`447093e7…a00d`](https://stellar.expert/explorer/testnet/tx/447093e7b7ace563acee9ecff73968c5e6fcb90203b9a91b2b303ae80b9ba00d)
 - Current factory contract: [`CBJS6WRK…GFGPE`](https://stellar.expert/explorer/testnet/contract/CBJS6WRKGVWAZIQFGF7VOIWLQMBMSNYSXZQKFQ7YGHDHQUR5SP2GFGPE)
 - Oracle aggregator deploy tx: [`dfc349c1…a61b`](https://stellar.expert/explorer/testnet/tx/dfc349c1f5ac233a6b37dda8b656a2d7b8523a3995a7340e82e3b9784c26a61b)
@@ -66,7 +66,7 @@ Exact evidence links:
 - Railway public keeper fill on the fresh demo vault (5 XLM -> testnet USDC): [`965574b8…492`](https://stellar.expert/explorer/testnet/tx/965574b80383ec5b69a0215dbd80689faedf208133e711dc9f250a4b69937492)
 - Sample rows and details: [§4 Evidence](#4-evidence-real-testnet-transactions)
 - Measured testnet liquidity and demo pool settings: [`docs/testnet-liquidity.md`](docs/testnet-liquidity.md)
-- Demo video (2:34, narration + music): [`demo.mp4`](https://autopilot-stellar.up.railway.app/demo.mp4) (Railway site) — source file: [`apps/web/public/demo.mp4`](https://github.com/bolabeatz/autopilot/blob/main/apps/web/public/demo.mp4) — poster: [`apps/web/public/demo.jpg`](https://github.com/bolabeatz/autopilot/blob/main/apps/web/public/demo.jpg)
+- Demo video (2:34, narration + music): [`demo.mp4`](https://autopilot-stellar.up.railway.app/demo.mp4) (Railway site) — source file: [`apps/web/public/demo.mp4`](https://github.com/waypoint-works/autopilot/blob/main/apps/web/public/demo.mp4) — poster: [`apps/web/public/demo.jpg`](https://github.com/waypoint-works/autopilot/blob/main/apps/web/public/demo.jpg)
 - Public host guide (Railway, main host): [`docs/deploy-railway.md`](docs/deploy-railway.md)
 - Public host guide (Netlify, earlier host): [`docs/deploy-netlify.md`](docs/deploy-netlify.md)
 - Keeper fee and revenue model: [`docs/fee-model.md`](docs/fee-model.md)
