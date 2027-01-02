@@ -6,6 +6,8 @@ data/
 target/
 .next/
 out/
+build/
+*.wasm
 dist/
 contracts/*/test_snapshots/
 test_snapshots/

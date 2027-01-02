@@ -28,13 +28,13 @@ jobs:
       - name: Typecheck scripts (strict)
         run: npx tsc --noEmit --strict --module nodenext --moduleResolution nodenext --target es2022 --skipLibCheck scripts/*.ts
 
-      - name: Unit tests (SDK and keeper)
-        run: npx vitest run
-
       - uses: dtolnay/rust-toolchain@stable
         with:
           toolchain: 1.91.0
           targets: wasm32v1-none
 
-      - name: Contract tests
-        run: npm run test:contracts
+      - name: Tests (contracts, SDK and keeper)
+        run: npm test
+
+      - name: Build web app
+        run: npm run build
