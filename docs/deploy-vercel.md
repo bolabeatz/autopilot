@@ -8,7 +8,7 @@ Testnet only. Test funds only. USDC on testnet has no real value.
 
 ## Steps (account owner)
 
-1. In Vercel, choose **Add New → Project** and import `https://github.com/bolabeatz/autopilot`.
+1. In Vercel, choose **Add New → Project** and import `https://github.com/waypoint-works/autopilot`.
 2. Set **Root Directory** to `apps/web`. Keep the default Next.js build. The repo root is found from the bundle (see `findRepoRoot` in `apps/web/lib/server.ts` and `outputFileTracingIncludes` in `apps/web/next.config.ts`).
 3. Add these environment variables (Production):
 

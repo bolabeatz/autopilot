@@ -10,7 +10,7 @@ Netlify runs Next.js 13.5 and later with its Next.js runtime (the OpenNext adapt
 
 ## Steps (account owner)
 
-1. In Netlify, choose **Add new project → Import an existing project**, then pick GitHub and `https://github.com/bolabeatz/autopilot`.
+1. In Netlify, choose **Add new project → Import an existing project**, then pick GitHub and `https://github.com/waypoint-works/autopilot`.
 2. Check the build settings:
    - **Base directory:** empty (the repo root). The app needs the repo root for the workspace packages and `deployments/testnet.json`.
    - **Package directory:** `apps/web` (Netlify usually finds this workspace member for you).

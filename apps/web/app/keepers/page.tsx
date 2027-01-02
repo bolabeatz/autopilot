@@ -16,8 +16,8 @@ import { BTN, BTN_GHOST, CARD } from "@/lib/ui";
 
 export const dynamic = "force-dynamic";
 
-const GUIDE_LINK = "https://github.com/bolabeatz/autopilot/blob/main/docs/keeper-operators.md";
-const FEE_MODEL_LINK = "https://github.com/bolabeatz/autopilot/blob/main/docs/fee-model.md";
+const GUIDE_LINK = "https://github.com/waypoint-works/autopilot/blob/main/docs/keeper-operators.md";
+const FEE_MODEL_LINK = "https://github.com/waypoint-works/autopilot/blob/main/docs/fee-model.md";
 
 function tokenCode(token: string): string {
   if (token === TESTNET_XLM_SAC) return "XLM";
@@ -323,7 +323,7 @@ export default async function KeepersPage() {
             <div>
               <h3 className="text-base font-semibold">1. Clone and install</h3>
               <pre className="mono mt-2 overflow-x-auto rounded-[18px] bg-canvas p-4 text-xs leading-6">
-{`git clone https://github.com/bolabeatz/autopilot.git
+{`git clone https://github.com/waypoint-works/autopilot.git
 cd autopilot
 npm install
 cp .env.example .env`}
