@@ -11,7 +11,7 @@
     "@autopilot/keeper": "0.1.0",
     "@autopilot/sdk": "0.1.0",
     "@creit.tech/stellar-wallets-kit": "2.8.0",
-    "@stellar/stellar-sdk": "17.4.0",
+    "@stellar/stellar-sdk": "17.5.0",
     "better-sqlite3": "^13.2.0",
     "dotenv": "^16.4.0",
     "next": "16.5.3",

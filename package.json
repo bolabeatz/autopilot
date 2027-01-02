@@ -38,5 +38,10 @@
     "tsx": "^4.19.0",
     "typescript": "^5.7.0",
     "vitest": "^3.0.0"
+  },
+  "overrides": {
+    "axios": "^1.23.0",
+    "semver": "^7.8.6",
+    "es-toolkit": "^1.54.0"
   }
 }
